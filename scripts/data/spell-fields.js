@@ -168,6 +168,21 @@ function getNetherscrollsSpellLevel(spellData) {
   return Math.max(0, Math.min(NETHERSCROLLS_MAX_SPELL_LEVEL, Math.trunc(level)));
 }
 
+/** Recognize an acquired cantrip whose old import has no class attribution. */
+function isNetherscrollsOwnedLegacyCantrip(item, context) {
+  return (
+    item?.type === "spell" &&
+    item.system?.level === 0 &&
+    context?.casting?.spellLevel === 0 &&
+    context.casting.access === "learned" &&
+    context.casting.method === "spellSlots" &&
+    context.learned === true &&
+    context.classId == null &&
+    context.origin?.type === "character" &&
+    context.origin.key === "legacy-import"
+  );
+}
+
 /** Normalize spell method. */
 function normalizeNetherscrollsSpellMethod(source, fallbackSource = null) {
   const candidates = [
@@ -256,6 +271,7 @@ export {
   getNetherscrollsSpellPreparedState,
   getNetherscrollsSpellSchool,
   getNetherscrollsSpellSchoolSystemKey,
+  isNetherscrollsOwnedLegacyCantrip,
   normalizeNetherscrollsFormula,
   normalizeNetherscrollsSpellMethod,
   parseNetherscrollsDicePart,

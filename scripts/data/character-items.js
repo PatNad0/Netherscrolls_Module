@@ -26,6 +26,7 @@ import {
 import {
   getNetherscrollsSpellLevel,
   getNetherscrollsSpellPreparedState,
+  isNetherscrollsOwnedLegacyCantrip,
   normalizeNetherscrollsSpellMethod,
 } from "./spell-fields.js";
 
@@ -345,6 +346,14 @@ function getNetherscrollsCharacterSpellcasting(importedCharacter) {
 /** Apply spell context. */
 function applyNetherscrollsSpellContext(item, context) {
   const casting = context.casting ?? {};
+  const isCantrip = item.system.level === 0;
+  const activities = Object.values(item.system.activities ?? {});
+  const legacyCantrip = activities.length > 0 && isNetherscrollsOwnedLegacyCantrip(item, context);
+  const alwaysPrepared =
+    legacyCantrip ||
+    casting.alwaysPrepared ||
+    (casting.available && (isCantrip || !casting.requiresPreparation));
+  const ability = normalizeNetherscrollsSaveAbility(casting.ability);
   item.flags.netherscrolls = {
     ...item.flags.netherscrolls,
     spellEntryId: context.entryId,
@@ -352,7 +361,7 @@ function applyNetherscrollsSpellContext(item, context) {
     classId: context.classId ?? null,
   };
   item.flags[MODULE_ID].spellContext = duplicateNetherscrollsData(context);
-  item.system.ability = normalizeNetherscrollsSaveAbility(casting.ability) ?? "";
+  item.system.ability = ability ?? (legacyCantrip ? (item.system.ability ?? "") : "");
   item.system.sourceItem = "";
   item.system.method =
     {
@@ -362,21 +371,17 @@ function applyNetherscrollsSpellContext(item, context) {
       limitedUses: "innate",
       resource: "innate",
     }[casting.method] ?? "innate";
-  item.system.prepared =
-    casting.alwaysPrepared || (casting.available && !casting.requiresPreparation)
-      ? 2
-      : context.prepared
-        ? 1
-        : 0;
+  item.system.prepared = alwaysPrepared ? 2 : context.prepared ? 1 : 0;
   delete item.system.preparation;
-  for (const activity of Object.values(item.system.activities ?? {})) {
-    if (activity.attack) activity.attack.ability = item.system.ability;
-    if (activity.save?.dc)
-      activity.save.dc = { ...activity.save.dc, calculation: item.system.ability };
+  for (const activity of activities) {
+    if (!legacyCantrip || ability) {
+      if (activity.attack) activity.attack.ability = item.system.ability;
+      if (activity.save?.dc)
+        activity.save.dc = { ...activity.save.dc, calculation: item.system.ability };
+    }
     activity.consumption ??= {};
     activity.consumption.spellSlot =
-      casting.requiresSpellSlot === true ||
-      (casting.method === "spellSlots" && item.system.level > 0);
+      !isCantrip && (casting.requiresSpellSlot === true || casting.method === "spellSlots");
   }
 }
 

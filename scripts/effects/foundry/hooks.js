@@ -2,6 +2,7 @@
  * Install effect adapters and route Foundry events to their owning functions.
  * Freeze caster-dependent definitions when an activity creates an active effect on a target.
  */
+import { isNetherscrollsOwnedLegacyCantrip } from "../../data/spell-fields.js";
 
 /** Create foundry effect hooks. */
 function createFoundryEffectHooks({
@@ -150,19 +151,22 @@ function createFoundryEffectHooks({
     Hooks.on(
       "dnd5e.preUseActivity",
       /** Handle the registered event while handle install. */ (activity, config) => {
-        const spellContext = activity.item?.flags?.[MODULE]?.spellContext;
-        if (
-          spellContext &&
-          (spellContext.casting?.available !== true ||
-            (spellContext.casting.requiresPreparation &&
-              !spellContext.casting.alwaysPrepared &&
-              !activity.item.system?.prepared))
-        ) {
-          report(
-            activity.actor,
-            new Error(`${activity.name}: this NS spell context is unavailable or unprepared.`)
-          );
-          return false;
+        const item = activity.item;
+        const spellContext = item?.flags?.[MODULE]?.spellContext;
+        if (spellContext) {
+          const casting = spellContext.casting;
+          const available =
+            casting?.available === true || isNetherscrollsOwnedLegacyCantrip(item, spellContext);
+          const unprepared =
+            item.system?.level !== 0 &&
+            casting?.requiresPreparation &&
+            !casting.alwaysPrepared &&
+            !item.system?.prepared;
+          if (!available || unprepared) {
+            const reason = available ? "unprepared" : "unavailable";
+            report(activity.actor, new Error(`${activity.name}: this NS spell is ${reason}.`));
+            return false;
+          }
         }
         if (config?.nsEffectContext) contextChoices.set(activity, config.nsEffectContext);
         if (hasNative(activity.actor)) {

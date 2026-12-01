@@ -16,6 +16,7 @@ import {
   getNetherscrollsSourceId,
   normalizeNetherscrollsReferenceValue,
 } from "../data/references.js";
+import { normalizeNetherscrollsSpellMethod } from "../data/spell-fields.js";
 import { getNetherscrollsActorEffects, getNetherscrollsActorItems } from "./collections.js";
 import {
   replaceNetherscrollsOwnedItemActivities,
@@ -39,6 +40,28 @@ function getNetherscrollsInventoryDocumentKey(item) {
         : null;
 }
 
+/** A flat linked spell can retain its Foundry ID when its new entry is unambiguous. */
+function getNetherscrollsLegacySpellTargets(rows) {
+  const entriesBySpell = new Map();
+  for (const row of rows) {
+    const spellId = getItemNetherId(row);
+    if (row.type !== "spell" || !spellId || !row.flags?.netherscrolls?.spellEntryId) continue;
+    const entries = entriesBySpell.get(spellId) ?? [];
+    entries.push(row);
+    entriesBySpell.set(spellId, entries);
+  }
+
+  const targets = new Map();
+  for (const [spellId, entries] of entriesBySpell) {
+    const classEntries = entries.filter(
+      (row) => row.flags?.[MODULE_ID]?.spellContext?.origin?.type === "class"
+    );
+    if (entries.length === 1) targets.set(spellId, entries[0]);
+    else if (classEntries.length === 1) targets.set(spellId, classEntries[0]);
+  }
+  return targets;
+}
+
 /** Reconcile character items safely. */
 async function reconcileNetherscrollsCharacterItemsSafely(
   actor,
@@ -47,20 +70,17 @@ async function reconcileNetherscrollsCharacterItemsSafely(
   expectedSources
 ) {
   const existing = Array.from(getNetherscrollsActorItems(actor));
-  const byKey = new Map(
-    existing
-      .map(
-        /** Transform each entry while reconcile character items safely. */ (item) => [
-          getNetherscrollsInventoryDocumentKey(item),
-          item,
-        ]
-      )
-      .filter(
-        /** Keep entries that satisfy the condition while reconcile character items safely. */ ([
-          key,
-        ]) => key
-      )
-  );
+  const byKey = new Map();
+  const legacyTargets = getNetherscrollsLegacySpellTargets(rows);
+  const isImported = (item) =>
+    isNetherscrollsImportedCharacterDocument(item, "importedCharacterItem", characterId);
+  for (const item of existing) {
+    const ownerId = item.flags?.[MODULE_ID]?.characterId;
+    if (ownerId && ownerId !== characterId) continue;
+    const key = getNetherscrollsInventoryDocumentKey(item);
+    if (key && (!byKey.has(key) || (!isImported(byKey.get(key)) && isImported(item))))
+      byKey.set(key, item);
+  }
   const wanted = new Set(rows.map(getNetherscrollsInventoryDocumentKey).filter(Boolean));
   for (const descriptor of expectedSources ?? []) {
     const source = descriptor.source;
@@ -75,6 +95,7 @@ async function reconcileNetherscrollsCharacterItemsSafely(
     if (key) wanted.add(key);
   }
   const protectedIds = new Set();
+  const reconciledKeys = new Set();
   const requestedLibraryIds = new Set(
     (expectedSources ?? [])
       .filter(
@@ -99,8 +120,21 @@ async function reconcileNetherscrollsCharacterItemsSafely(
   for (const row of rows) {
     const data = duplicateNetherscrollsData(row);
     const key = getNetherscrollsInventoryDocumentKey(data);
+    const netherscrollsId = getItemNetherId(data);
+    const legacyKey = `library:${netherscrollsId}`;
+    const flatSpell =
+      legacyTargets.get(netherscrollsId) === row && !wanted.has(legacyKey)
+        ? byKey.get(legacyKey)
+        : null;
+    const canReuseFlatSpell =
+      flatSpell?.type === "spell" &&
+      !protectedIds.has(flatSpell.id) &&
+      (isImported(flatSpell) ||
+        ((!flatSpell.system?.sourceItem || flatSpell.system.sourceItem === data.system?.sourceItem) &&
+          normalizeNetherscrollsSpellMethod(flatSpell) === data.system?.method));
     const previous =
       (key ? byKey.get(key) : null) ??
+      (canReuseFlatSpell ? flatSpell : null) ??
       (data.flags?.netherscrolls?.inventoryId && getItemNetherId(data)
         ? existing.find(
             /** Find the matching entry while reconcile character items safely. */
@@ -133,6 +167,10 @@ async function reconcileNetherscrollsCharacterItemsSafely(
           [replaceNetherscrollsOwnedItemActivities(data, previous)],
           { render: false, netherscrollsTransfer: true }
         );
+        // Foundry can return no documents for an unchanged update.
+        if (!saved && getNetherscrollsInventoryDocumentKey(previous) !== key)
+          throw new Error("Foundry did not update the Item identity");
+        saved ??= previous;
         result.updated++;
         if (reconcileEffects)
           await reconcileNetherscrollsItemEffectsSafely(previous, effects ?? []);
@@ -150,26 +188,25 @@ async function reconcileNetherscrollsCharacterItemsSafely(
             netherscrollsTransfer: true,
           });
       }
-      const id = getItemNetherId(data);
-      if (id) result.embeddedIds[id] = saved?.id ?? previous?.id;
-      if (key && saved) byKey.set(key, saved);
+      if (netherscrollsId) result.embeddedIds[netherscrollsId] = saved.id;
+      if (key) byKey.set(key, saved);
+      if (key && data.type === "spell") reconciledKeys.add(key);
     } catch (error) {
       result.failed++;
       reportNetherscrollsTransferItemError(data.name ?? "Item", error);
     }
     await yieldNetherscrollsMainThread();
   }
-  // Only remove imported content explicitly absent from the native character.
-  // Missing/unreadable requested Items and unrelated local Items remain intact.
+  // Retire stale imported items and extra managed copies of successfully saved spells.
   for (const item of existing) {
     const key = getNetherscrollsInventoryDocumentKey(item);
     if (
       result.failed ||
       !key ||
-      wanted.has(key) ||
       protectedIds.has(item.id) ||
+      (wanted.has(key) && (item.type !== "spell" || !reconciledKeys.has(key))) ||
       (!item.flags?.netherscrolls?.inventoryId && requestedLibraryIds.has(getItemNetherId(item))) ||
-      !isNetherscrollsImportedCharacterDocument(item, "importedCharacterItem", characterId)
+      !isImported(item)
     )
       continue;
     try {

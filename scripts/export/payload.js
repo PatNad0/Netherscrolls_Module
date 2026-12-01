@@ -402,6 +402,7 @@ function buildNetherscrollsSpellcastingExport(sourceActor) {
     }
     seen.add(context.entryId);
     const casting = context.casting ?? {};
+    if ((casting.spellLevel ?? item.system?.level) === 0) continue;
     const importedPrepared = Boolean(
       context.prepared ||
       casting.alwaysPrepared ||

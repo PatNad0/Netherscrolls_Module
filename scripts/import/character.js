@@ -236,6 +236,7 @@ async function applyNetherscrollsCampaignCharacter(
     onProgress: /** Handle progress. */ (completed, total) =>
       onProgress?.(`looking up imported library content (${completed}/${total})...`),
   });
+  await sanitizeNetherscrollsImportResponseImages(content.items);
   await yieldNetherscrollsMainThread();
   content.items.push(
     ...buildNetherscrollsAdditionalResourceItems(importedCharacter.character, characterId)
@@ -321,6 +322,11 @@ async function applyNetherscrollsCampaignCharacter(
   );
   await yieldNetherscrollsMainThread();
   debugNetherscrollsCharacterImport("Reconciled character items.", { characterId, itemResult });
+  if (itemResult.failed) {
+    throw new Error(
+      `Netherscrolls import is incomplete: ${itemResult.failed} owned item changes could not be saved.`
+    );
+  }
   onProgress?.("linking background, race, and original class...");
   const documentLinks = await repairNetherscrollsCharacterActorDocumentLinks(
     actor,
