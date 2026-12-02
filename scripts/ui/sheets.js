@@ -5,11 +5,8 @@
 import { MODULE_ID } from "../core/constants.js";
 import { isFoundryExportButtonEnabled } from "../core/settings.js";
 import { toNumber } from "../core/utils.js";
-import { getActorNetherscrollsGuildId } from "../api/client.js";
-import { getActorCompanionOwnerId } from "../data/references.js";
-import { exportNetherscrollsCompanionActor } from "../export/companions.js";
+import { getActorCharacterId } from "../data/references.js";
 import { exportActorToNetherscrolls, importActorFromNetherscrolls } from "../export/transfer.js";
-import { findNetherscrollsActorByCharacterId } from "../foundry/actors.js";
 
 const netherscrollsSpellbookPatchedClasses = new WeakSet();
 
@@ -85,10 +82,12 @@ function rerenderActorSheets() {
 
 /** Determine whether actor sheet app. */
 function isActorSheetApp(app) {
-  if (!app) return false;
-  if (getActorFromApp(app)) return true;
-  const name = app?.constructor?.name ?? "";
-  return name.includes("ActorSheet");
+  const actor = getActorFromApp(app);
+  if (!hasNetherscrollsTransferButtons(actor)) return false;
+  const registrations = globalThis.CONFIG?.Actor?.sheetClasses?.character ?? {};
+  return Object.values(registrations).some(
+    ({ cls }) => typeof cls === "function" && app instanceof cls
+  );
 }
 
 /** Retrieve actor from app. */
@@ -100,40 +99,9 @@ function getActorFromApp(app) {
   return null;
 }
 
-/** Character sheets and Netherscrolls companion sheets get the transfer buttons. */
+/** Character sheets get the transfer buttons. */
 function hasNetherscrollsTransferButtons(actor) {
-  return actor?.type === "character" || Boolean(getActorCompanionOwnerId(actor));
-}
-
-/** Export from a sheet: a companion sends only its own runtime values. */
-function exportNetherscrollsSheetActor(actor) {
-  return getActorCompanionOwnerId(actor)
-    ? exportNetherscrollsCompanionActor(actor)
-    : exportActorToNetherscrolls(actor);
-}
-
-/**
- * The Actor an import button refreshes. A companion is calculated from its character, so it
- * is refreshed with the character (null, with a warning, when that is not in this world).
- */
-function getNetherscrollsTransferActor(actor) {
-  const ownerId = getActorCompanionOwnerId(actor);
-  if (!ownerId) return actor;
-  const owner = findNetherscrollsActorByCharacterId(ownerId, null, {
-    guildId: getActorNetherscrollsGuildId(actor) || undefined,
-  });
-  if (!owner)
-    ui?.notifications?.warn?.(
-      `${actor.name} is refreshed with its character. Import that character first.`
-    );
-  return owner;
-}
-
-/** Run a transfer on the Actor a sheet button stands for. */
-function runNetherscrollsSheetTransfer(actor, transfer) {
-  const target = getNetherscrollsTransferActor(actor);
-  if (!target) return Promise.resolve(null);
-  return transfer(target);
+  return actor?.type === "character";
 }
 
 /** Handle inject foundry export button v1. */
@@ -146,7 +114,6 @@ function injectFoundryExportButtonV1(app, html) {
   if (!appElement?.find) return;
 
   const actor = getActorFromApp(app);
-  if (!hasNetherscrollsTransferButtons(actor)) return;
 
   const header = appElement.find(".window-header");
   if (!header.length) return;
@@ -166,7 +133,7 @@ function injectFoundryExportButtonV1(app, html) {
   exportButton.on(
     "click",
     /** Handle the registered event while handle inject foundry export button v1. */ () => {
-      exportNetherscrollsSheetActor(actor).catch(
+      exportActorToNetherscrolls(actor).catch(
         /** Handle the operation failure while handle inject foundry export button v1. */ (err) => {
           console.error(`${MODULE_ID} | Foundry Export could not be completed.`, err);
         }
@@ -176,7 +143,7 @@ function injectFoundryExportButtonV1(app, html) {
   importButton.on(
     "click",
     /** Handle the registered event while handle inject foundry export button v1. */ () => {
-      runNetherscrollsSheetTransfer(actor, importActorFromNetherscrolls).catch(
+      importActorFromNetherscrolls(actor).catch(
         /** Handle the operation failure while handle inject foundry export button v1. */ () => {}
       );
     }
@@ -192,6 +159,15 @@ function injectFoundryExportButtonV1(app, html) {
     header.prepend(exportButton);
   }
   exportButton.after(importButton);
+  if (getActorCharacterId(actor)) {
+    const duplicateButton = $(
+      '<a class="header-button netherscrolls-duplicate-button"><i class="fas fa-copy"></i>Create a duplicate</a>'
+    );
+    duplicateButton.on("click", () => {
+      importActorFromNetherscrolls(actor, { createDuplicate: true }).catch(() => {});
+    });
+    importButton.after(duplicateButton);
+  }
 }
 
 /** Handle inject foundry export button v2. */
@@ -201,7 +177,6 @@ function injectFoundryExportButtonV2(app, element) {
   if (!element?.querySelector) return;
 
   const actor = getActorFromApp(app);
-  if (!hasNetherscrollsTransferButtons(actor)) return;
 
   const header =
     element.querySelector("header.window-header") || element.querySelector(".window-header");
@@ -216,7 +191,7 @@ function injectFoundryExportButtonV2(app, element) {
   exportButton.addEventListener(
     "click",
     /** Handle the user event while handle inject foundry export button v2. */ () => {
-      exportNetherscrollsSheetActor(actor).catch(
+      exportActorToNetherscrolls(actor).catch(
         /** Handle the operation failure while handle inject foundry export button v2. */ (err) => {
           console.error(`${MODULE_ID} | Foundry Export could not be completed.`, err);
         }
@@ -231,7 +206,7 @@ function injectFoundryExportButtonV2(app, element) {
   importButton.addEventListener(
     "click",
     /** Handle the user event while handle inject foundry export button v2. */ () => {
-      runNetherscrollsSheetTransfer(actor, importActorFromNetherscrolls).catch(
+      importActorFromNetherscrolls(actor).catch(
         /** Handle the operation failure while handle inject foundry export button v2. */ () => {}
       );
     }
@@ -247,6 +222,17 @@ function injectFoundryExportButtonV2(app, element) {
     header.prepend(exportButton);
   }
   exportButton.insertAdjacentElement("afterend", importButton);
+  if (getActorCharacterId(actor)) {
+    const duplicateButton = document.createElement("button");
+    duplicateButton.type = "button";
+    duplicateButton.classList.add("header-control", "netherscrolls-duplicate-button");
+    duplicateButton.title = "Create a duplicate";
+    duplicateButton.innerHTML = '<i class="fas fa-copy"></i><span>Create a duplicate</span>';
+    duplicateButton.addEventListener("click", () => {
+      importActorFromNetherscrolls(actor, { createDuplicate: true }).catch(() => {});
+    });
+    importButton.insertAdjacentElement("afterend", duplicateButton);
+  }
 }
 
 export {

@@ -129,7 +129,7 @@ async function exportActorToNetherscrolls(actor) {
 }
 
 /** Import actor from. */
-async function importActorFromNetherscrolls(actor) {
+async function importActorFromNetherscrolls(actor, { createDuplicate = false } = {}) {
   const characterId = getActorCharacterId(actor);
   if (!characterId) {
     ui?.notifications?.warn?.("This Actor is not linked to a Netherscrolls character.");
@@ -157,11 +157,12 @@ async function importActorFromNetherscrolls(actor) {
     const folder = await findOrCreateNetherscrollsCharacterFolder();
     if (!folder?.id) throw new Error("Foundry could not create the NS-Character Actor folder.");
     const result = await importNetherscrollsCampaignCharacter(importedCharacter, folder, {
+      createDuplicate,
       onProgress: /** Handle progress. */ (stage) =>
         console.info(`${MODULE_ID} | Foundry Import | ${actor.name ?? "Character"} — ${stage}`),
     });
     ui?.notifications?.info?.(
-      `Foundry Import succeeded: ${importedCharacter.name ?? actor.name ?? "character"}`
+      `Foundry Import succeeded: ${result.actor.name}`
     );
     return result;
   } catch (err) {

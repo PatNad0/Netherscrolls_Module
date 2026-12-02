@@ -80,7 +80,10 @@ function findNetherscrollsActorByCharacterId(
   if (!name) return null;
   const matches = actors.filter(
     /** Keep entries that satisfy the condition while find actor by character id. */
-    (actor) => actor.type === "character" && normalizeName(actor.name) === name
+    (actor) =>
+      actor.type === "character" &&
+      !actor.flags?.[MODULE_ID]?.importedDuplicate &&
+      normalizeName(actor.name) === name
   );
   // A name can recover an unlinked Actor, but must never steal an existing
   // character link or pick arbitrarily between duplicate names.

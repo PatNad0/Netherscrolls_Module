@@ -110,13 +110,21 @@ async function findOrCreateNetherscrollsCharacterFolder() {
 async function importNetherscrollsCampaignCharacter(
   importedCharacter,
   folder,
-  { onProgress = null } = {}
+  { onProgress = null, createDuplicate = false } = {}
 ) {
   if (netherscrollsLibraryReplacementState.active)
     throw new Error("Wait for the library replacement to finish before importing characters.");
   const characterId = normalizeNetherscrollsReferenceValue(importedCharacter?.id);
   if (!characterId)
     throw new Error("The Foundry Import character has no Netherscrolls character id.");
+  if (createDuplicate) {
+    const result = await applyNetherscrollsCampaignCharacter(importedCharacter, folder, {
+      onProgress,
+      createDuplicate,
+    });
+    scheduleNetherscrollsActorSheetRender(result.actor);
+    return result;
+  }
   const activeImport = netherscrollsCharacterImportLocks.get(characterId);
   if (activeImport) return activeImport;
 
@@ -142,7 +150,7 @@ async function importNetherscrollsCampaignCharacter(
 async function applyNetherscrollsCampaignCharacter(
   importedCharacter,
   folder,
-  { onProgress = null } = {}
+  { onProgress = null, createDuplicate = false } = {}
 ) {
   const characterId = normalizeNetherscrollsReferenceValue(importedCharacter?.id);
   if (!importedCharacter?.character || typeof importedCharacter.character !== "object") {
@@ -216,6 +224,12 @@ async function applyNetherscrollsCampaignCharacter(
     characterId,
     ...(guildId ? { guildId } : {}),
   };
+  if (createDuplicate) {
+    actorPayload.name += " (import)";
+    actorPayload.prototypeToken.name = actorPayload.name;
+    delete actorPayload.flags.netherscrolls.characterId;
+    actorPayload.flags[MODULE_ID].importedDuplicate = true;
+  }
   debugNetherscrollsCharacterImport("Prepared Actor payload for persistence.", {
     characterId,
     name: actorPayload.name,
@@ -278,7 +292,9 @@ async function applyNetherscrollsCampaignCharacter(
     fetched: content.fetched,
   });
 
-  let actor = findNetherscrollsActorByCharacterId(characterId, importedCharacter.name, { guildId });
+  let actor = createDuplicate
+    ? null
+    : findNetherscrollsActorByCharacterId(characterId, importedCharacter.name, { guildId });
   const created = !actor;
   if (actor) {
     onProgress?.("updating existing Foundry actor...");
@@ -305,7 +321,7 @@ async function applyNetherscrollsCampaignCharacter(
     });
   }
   onProgress?.("linking actor to Netherscrolls...");
-  await setActorCharacterId(actor, characterId);
+  if (!createDuplicate) await setActorCharacterId(actor, characterId);
   await yieldNetherscrollsMainThread();
 
   onProgress?.(
@@ -393,11 +409,13 @@ async function applyNetherscrollsCampaignCharacter(
   // Companions are calculated from the character, so they follow its complete import.
   let companions = null;
   try {
-    companions = await importNetherscrollsCharacterCompanions(importedCharacter, actor, {
-      characterFolder: folder,
-      guildId,
-      onProgress,
-    });
+    if (!createDuplicate) {
+      companions = await importNetherscrollsCharacterCompanions(importedCharacter, actor, {
+        characterFolder: folder,
+        guildId,
+        onProgress,
+      });
+    }
   } catch (err) {
     console.error(`${MODULE_ID} | ${actorPayload.name}: companions could not be imported.`, err);
     companions = {
