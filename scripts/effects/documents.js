@@ -7,6 +7,7 @@
 function createEffectDocuments({
   ABILITIES,
   MODULE,
+  FOUNDRY_MODES,
   canonicalTarget,
   clone,
   foundryTargets,
@@ -30,13 +31,39 @@ function createEffectDocuments({
   }
 
   /** Handle duration data. */
-  function durationData(duration) {
+  function durationData(duration, expiresAt) {
     const unit = duration?.unit;
+    const remaining = expiresAt ? Math.ceil((Date.parse(expiresAt) - Date.now()) / 1000) : NaN;
+    if (Number.isFinite(remaining)) return globalThis.game?.release?.generation >= 14
+      ? { units: "seconds", value: Math.max(0, remaining), expiry: "turnStart" }
+      : { seconds: Math.max(0, remaining) };
+    if (globalThis.game?.release?.generation >= 14) {
+      if (unit === "untilNextTurn") return { expiry: duration.expiry === "end" ? "sourceEnd" : "sourceStart" };
+      if (unit === "untilShortRest") return { expiry: "shortRest" };
+      if (unit === "untilLongRest") return { expiry: "longRest" };
+      if (["round", "minute", "hour", "day"].includes(unit))
+        return { units: unit + "s", value: number(duration.value) };
+    }
     if (unit === "round")
       return { rounds: number(duration.value), seconds: number(duration.value) * 6 };
     if (["minute", "hour", "day"].includes(unit))
       return { seconds: number(duration.value) * { minute: 60, hour: 3600, day: 86400 }[unit] };
     return {};
+  }
+
+  // D&D5e can replace a whole change from the origin when it is applied.
+  // For mixed references, bind just the caster levels on the owned template
+  // and leave the target's ability or cap as a normal roll-data reference.
+  function activationReferences(value, application, scope) {
+    if (application.mode !== "activated" || typeof value !== "string") return {};
+    const caster = /@(?:details\.level|classes\.([\w-]+)\.levels|attributes\.attunement\.value)\b/g;
+    if (!value.match(caster)) return {};
+    if (!value.replace(caster, "").includes("@")) return { replacement: "origin" };
+    if (scope.total == null) return {};
+    return { value: value.replace(caster, (path, cls) =>
+      cls ? scope.classes?.[cls.replace(/[^a-z0-9]/gi, "").toLowerCase()] ?? 0
+        : path === "@details.level" ? scope.total : scope.attunement
+    ) };
   }
 
   /** Keep stable provenance on generated effects so reimports and activations can recognize their source. */
@@ -55,15 +82,57 @@ function createEffectDocuments({
     const identity = `${sourceId}:${featureId}:${entry._id ?? entry.id ?? `${entry.stat}:${entry.source ?? ""}:${entry.grant ?? entry.bonus}`}`;
     const data = clone(projection ?? {});
     data._id ??= stableId(identity);
-    data.name = name ?? entry.source ?? `NS: ${entry.stat}`;
-    data.disabled = entry.active === false;
+    data.name = name ?? entry.source ?? entry.stat;
+    data.disabled = entry.active === false || (actor && Date.parse(entry.expiresAt) <= Date.now());
     data.transfer = !actor && application.mode !== "activated";
-    // Unconditional effects carry real D&D5e changes so Foundry applies them to any actor.
-    // On a Netherscrolls actor the runtime recalculates the same fields from the native
-    // definition below, so the bonus is never applied twice.
-    data.changes = toFoundryChanges(entry, scope);
-    if (Array.isArray(data.system?.changes)) data.system.changes = clone(data.changes);
-    data.duration = durationData(entry.duration ?? application.duration);
+    let changes = toFoundryChanges(entry, scope);
+    // An authored Foundry projection can express mechanics beyond the converter.
+    if (!changes.length && !projection?.flags?.[MODULE]?.nsRuntimeEffect) {
+      const authored = projection?.system?.changes ?? projection?.changes ?? [];
+      changes = authored.filter(change =>
+        (/^(system\.|flags\.dnd5e\.)/.test(change.key) || change.type?.startsWith("dnd5e.")) &&
+        (!hasFilters(entry) || (change.conditions && change.conditions !== "{}"))
+      );
+    }
+    if (globalThis.game?.release?.generation >= 14) {
+      data.system ??= {};
+      data.system.changes = changes.map(({ mode, ...change }) => ({
+        ...change,
+        type: change.type ?? FOUNDRY_MODES[mode] ?? "add",
+        ...activationReferences(change.value, application, scope),
+      }));
+      if (!actor && application.mode !== "activated") {
+        const requirement = application.requirement;
+        const equipment = [];
+        if (["equipped", "equippedAndAttuned"].includes(requirement))
+          equipment.push({ k: "sourceItem.equipped", v: true });
+        if (["attuned", "equippedAndAttuned"].includes(requirement))
+          equipment.push({ k: "sourceItem.attuned", v: true });
+        if (equipment.length) {
+          const stored = data.system.conditions;
+          let previous = stored;
+          if (typeof stored === "string") {
+            try {
+              previous = JSON.parse(stored);
+            } catch {
+              previous = null;
+            }
+          }
+          const conditions = Array.isArray(previous) ? previous
+            : Object.keys(previous ?? {}).length ? [previous] : [];
+          for (const test of equipment)
+            if (!conditions.some(c => c.k === test.k && c.v === true)) conditions.push(test);
+          data.system.conditions = JSON.stringify(conditions);
+        }
+      }
+      delete data.changes;
+    } else {
+      data.changes = changes;
+      if (Array.isArray(data.system?.changes)) data.system.changes = clone(changes);
+    }
+    const duration = entry.duration ?? application.duration;
+    if (duration || !projection?.duration || actor)
+      data.duration = durationData(duration, actor && entry.expiresAt);
     data.flags ??= {};
     data.flags.netherscrolls = {
       ...data.flags.netherscrolls,
@@ -75,7 +144,6 @@ function createEffectDocuments({
     };
     data.flags[MODULE] = {
       ...data.flags[MODULE],
-      nsRuntimeEffect: true,
       effectKey: `ns-effect:${identity}`,
       sourceStat: entry.stat,
       nativeActiveBonus: clone(entry),
@@ -87,25 +155,23 @@ function createEffectDocuments({
         /** Perform the callback while create effect. */
         (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
       );
-    const portableRuntime =
-      /^(?:hp\.max|exhaustion|ToHitStr|ToHitDext|DamageStr|DamageDext)(?:\.|$)/.test(entry.stat);
+    delete data.flags[MODULE].nsRuntimeEffect;
     const grant = isGrantStat(entry.stat);
-    const unmapped =
-      !data.changes.length && !hasFilters(entry)
-        ? portableRuntime
-          ? "<p><em>Applied by the Netherscrolls module during actor preparation or attack and damage rolls, including NPC targets.</em></p>"
-          : "<p><em>Calculated by Netherscrolls on Netherscrolls characters only.</em></p>"
-        : "";
-    // Conditional grants (advantage against spells, ...) have no D&D5e field to scope them.
-    const conditional = !hasFilters(entry)
-      ? ""
-      : grant
-        ? "<p><em>Conditional: Foundry does not apply it automatically. Apply it by hand when the condition is met.</em></p>"
-        : "<p><em>Conditional: applied by Netherscrolls at roll time.</em></p>";
-    const shown = grant
-      ? entry.grant
-      : `${entry.mode && entry.mode !== "add" ? `${entry.mode} ` : ""}${entry.bonus}${entry.upToMax ? " (up to the maximum)" : ""}`;
-    data.description = `<p>${escape(entry.stat)}: ${escape(shown)}</p>${entry.note ? `<p>${escape(entry.note)}</p>` : ""}${conditional}${unmapped}`;
+    const shown = grant ? entry.grant
+      : `${entry.mode && entry.mode !== "add" ? entry.mode + " " : ""}${entry.bonus}${entry.upToMax ? " (up to the maximum)" : ""}`;
+    const conditions = Object.entries(entry.filters ?? {}).map(([key, values]) =>
+      `${key}: ${list(values).join(", ")}`);
+    const manual = changes.length ? "" : "<p>Apply this modifier manually when applicable.</p>";
+    const timing = duration?.condition || (duration?.unit?.startsWith("until") ? {
+      untilShortRest: "Until a short or long rest",
+      untilLongRest: "Until a long rest",
+      untilNextTurn: `Until the ${duration.expiry === "end" ? "end" : "start"} of the source's next turn`,
+    }[duration.unit] : "");
+    data.description = [
+      `<p>${escape(entry.stat)}: ${escape(shown)}</p>`,
+      ...[entry.note, ...conditions, timing].filter(Boolean).map(line => `<p>${escape(line)}</p>`),
+      manual,
+    ].join("");
     return data;
   }
 
@@ -184,6 +250,7 @@ function createEffectDocuments({
             )
             .filter(Boolean)
         )
+        .filter(entry => toFoundryChanges(entry).length)
         .flatMap(ownershipKeys)
     );
     const mirrored = /** Handle mirrored. */ (change) => {
@@ -272,6 +339,7 @@ function createEffectDocuments({
             /** Find the matching entry while translate item. */ (a) => {
               const f = a.flags?.netherscrolls;
               return (
+                list(a.effects).some(link => (link._id ?? link.id ?? link) === effect._id) ||
                 f?.featureEffects?.id === featureId ||
                 f?.featureId === featureId ||
                 f?.nativeFeatureId === featureId
@@ -329,7 +397,8 @@ function createEffectDocuments({
       ["light", "medium", "heavy", "shield"].includes(document.system?.type?.value) &&
       result.some(
         /** Check whether any entry matches while translate item. */
-        (e) => canonicalTarget(e.flags?.netherscrolls?.nativeEffect?.stat ?? "") === "armorClass"
+        (e) => (e.system?.changes ?? e.changes)?.length &&
+          canonicalTarget(e.flags?.netherscrolls?.nativeEffect?.stat ?? "") === "armorClass"
       )
     ) {
       document.system.armor ??= {};

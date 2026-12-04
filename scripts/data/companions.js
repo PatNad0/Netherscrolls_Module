@@ -13,6 +13,7 @@ import {
   normalizeNetherscrollsPersistentImagePath,
 } from "./images.js";
 import { normalizeNetherscrollsReferenceValue } from "./references.js";
+import { normalizeNetherscrollsActivityDamage } from "./item-fields.js";
 
 // Top-level Actor fields the API omits and that the importing world decides.
 const NETHERSCROLLS_COMPANION_WORLD_FIELDS = [
@@ -535,6 +536,7 @@ function prepareNetherscrollsCompanionActorData(
     );
 
   const calculation = calculateNetherscrollsCompanionActorData(data, companion, owner);
+  for (const item of data.items) normalizeNetherscrollsActivityDamage(item);
   const review = [
     ...getNetherscrollsCompanionRemainingWarnings(
       entry.conversionWarnings ?? data.flags.netherscrolls.conversionWarnings,

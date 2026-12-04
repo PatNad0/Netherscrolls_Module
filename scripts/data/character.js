@@ -103,9 +103,6 @@ function normalizeNetherscrollsCharacterActorCreationData(actorPayload, characte
     const normalizedAc = actorAc && typeof actorAc === "object" ? { ...actorAc } : {};
     delete normalizedAc.value;
     delete normalizedAc.total;
-    // The Netherscrolls effect runtime calculates the final AC (base, DEX cap, armor,
-    // shield, misc, bonus and effects). D&D5e's default calculation is only its fallback;
-    // a flat calculation would hide Foundry AC calculations such as Mage Armor.
     actorPayload.system.attributes.ac = {
       ...normalizedAc,
       flat: Math.trunc(armorClass),
@@ -259,6 +256,14 @@ function applyNetherscrollsCharacterNativeActorData(actorPayload, character = nu
     };
   }
 
+  for (const [key, tool] of Object.entries(character.tools ?? {})) {
+    const foundryKey = globalThis.NetherscrollsEffects.TOOLS[key]?.[0];
+    if (!foundryKey || !tool || !(tool.prof || tool.misc || tool.bonus)) continue;
+    system.tools ??= {};
+    system.tools[foundryKey] = { ...system.tools[foundryKey], value: getNetherscrollsCharacterProficiencyValue(tool),
+      ability: tool.ability || globalThis.NetherscrollsEffects.TOOLS[key][1],
+      bonuses: { check: String(getNetherscrollsCharacterManualBonus(tool)) } };
+  }
   normalizeNetherscrollsCharacterSavingThrows(actorPayload, character);
   normalizeNetherscrollsCharacterCurrency(actorPayload, character);
   normalizeNetherscrollsCharacterSpellSlots(actorPayload, character);
@@ -610,16 +615,42 @@ function getNetherscrollsCharacterSkillManualBonus(sourceSkill) {
 }
 
 /** Apply character equipment armor class. */
-function applyNetherscrollsCharacterEquipmentArmorClass(actorPayload) {
-  // The Netherscrolls effect runtime owns AC on imported characters: equipped armor and
-  // shield, the DEX cap, misc/bonus formulas and every effect. Baking misc/bonus into a
-  // custom D&D5e formula would count them twice, so keep D&D5e's default calculation.
-  actorPayload.system.attributes ??= {};
-  actorPayload.system.attributes.ac = {
-    ...(actorPayload.system.attributes.ac ?? {}),
-    calc: "default",
-    formula: "",
-  };
+function applyNetherscrollsCharacterEquipmentArmorClass(actorPayload, character, items, effects) {
+  const NS = globalThis.NetherscrollsEffects;
+  const rawAC = character?.armorClass;
+  const ac = typeof rawAC === "number" ? { value: rawAC } : rawAC;
+  const adjustments = [];
+  const levels = NS.foundry.levelsOf({ items });
+  function add(stat, bonus) {
+    if (!bonus || Number(bonus) === 0) return;
+    adjustments.push(...NS.toFoundryChanges({ stat, bonus }, levels));
+  }
+  for (const [stat, block] of [
+    ["armorClass", ac], ["proficiencyBonus", character?.proficiencyBonus],
+    ...ABILITY_KEYS.map(key => [`abilities.${key}.score`, character?.abilities?.[key]]),
+  ]) {
+    if (!block || typeof block !== "object") continue;
+    add(stat, block.misc);
+    add(stat, block.bonus);
+  }
+  if (ac && typeof ac === "object" && (Number(ac.value ?? 10) !== 10 || ac.maxDexBonus != null)) {
+    const dex = ac.maxDexBonus == null ? "@abilities.dex.mod" : Number(ac.maxDexBonus) === 0 ? "0"
+      : `min(@abilities.dex.mod, ${Number(ac.maxDexBonus)})`;
+    const formula = `${toNumber(ac.value, 10)} + ${dex}`;
+    const actorAc = actorPayload.system.attributes.ac ??= {};
+    if (globalThis.CONFIG?.DND5E?.armorClasses?.unarmored) {
+      actorAc.calcs = ["armored"];
+      actorAc.formulas = [{ label: "Unarmored", formula, armored: false }];
+      delete actorAc.calc;
+      delete actorAc.formula;
+    } else if (!items.some(item => item.system?.equipped && ["light", "medium", "heavy"].includes(item.system.type?.value))) {
+      Object.assign(actorAc, { calc: "custom", formula });
+    }
+  }
+  if (adjustments.length) effects.push({
+    name: "Character modifiers", transfer: false, changes: adjustments,
+    flags: { [MODULE_ID]: { effectKey: "character-base-adjustments", characterBaseAdjustment: true } },
+  });
 }
 
 /** Retrieve character armor class total. */

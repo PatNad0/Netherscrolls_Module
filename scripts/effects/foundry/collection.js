@@ -3,6 +3,19 @@
  * Read foreign effects first so mirrored native exports can be recognized and counted once.
  */
 
+// Item definitions have no running Foundry duration until activated. An explicit
+// Netherscrolls expiry still applies to a transferred definition.
+function isNativeEffectExpired(expiresAt, duration, startedAt, now) {
+  if (expiresAt && Date.parse(expiresAt) <= now) return true;
+  if (duration?.remaining != null && duration.remaining <= 0 && duration.type !== "none")
+    return true;
+  return (
+    startedAt != null &&
+    duration?.seconds != null &&
+    (globalThis.game?.time?.worldTime ?? 0) >= startedAt + duration.seconds
+  );
+}
+
 /** Create foundry effect collection. */
 function createFoundryEffectCollection({
   FOREIGN_NOTE,
@@ -38,15 +51,12 @@ function createFoundryEffectCollection({
   function ownerScope(item, levels) {
     if (!item) return {};
     const flags = item.flags?.[MODULE] ?? {};
-    const key =
-      item.type === "class"
-        ? NS.slug(item.system?.identifier ?? item.name)
-        : item.type === "subclass"
-          ? NS.slug(item.system?.classIdentifier)
-          : NS.slug(flags.parentClassIdentifier ?? flags.parentClass);
+    const identifier = item.type === "class" ? item.system?.identifier :
+      item.type === "subclass" ? item.system?.classIdentifier : flags.parentClassIdentifier;
+    const key = NS.slug(identifier || (item.type === "class" ? item.name : flags.parentClass));
     return {
-      classLevel: key && levels.classes[key] != null ? levels.classes[key] : levels.total,
-      classIdentifier: key || undefined,
+      classLevel: levels.classes[key] ?? levels.total,
+      classIdentifier: identifier || key || undefined,
     };
   }
 
@@ -78,7 +88,7 @@ function createFoundryEffectCollection({
     const ownUuid = actor?.uuid ?? (actor?.id ? `Actor.${actor.id}` : null);
 
     const readForeign = /** Read foreign. */ (effect, item) => {
-      if (isOff(effect)) return;
+      if (isOff(effect) || effect.flags?.[MODULE]?.importedMechanic || effect.flags?.[MODULE]?.characterBaseAdjustment) return;
       const appliedByOther =
         !item &&
         effect.origin &&
@@ -148,22 +158,10 @@ function createFoundryEffectCollection({
           );
         if (reconciled) return;
       }
-      if (native.expiresAt && Date.parse(native.expiresAt) <= now) return;
-      // Item definitions never expire while eligible. Duration starts on activation.
-      if (
-        !item &&
-        effect.duration?.remaining != null &&
-        effect.duration.remaining <= 0 &&
-        effect.duration.type !== "none"
-      )
-        return;
       const runtime = effect.flags?.[MODULE] ?? {};
       const lifecycle = runtime.lifecycle;
       if (
-        !item &&
-        lifecycle &&
-        effect.duration?.seconds != null &&
-        number(globalThis.game?.time?.worldTime) >= lifecycle.startedAt + effect.duration.seconds
+        isNativeEffectExpired(native.expiresAt, item ? null : effect.duration, lifecycle?.startedAt, now)
       )
         return;
       // A Netherscrolls copy of a Foundry effect that is still on the actor counts once.
@@ -216,7 +214,7 @@ function createFoundryEffectCollection({
       });
     };
     const isNative = /** Determine whether native. */ (effect) =>
-      effect?.flags?.[MODULE]?.nsRuntimeEffect;
+      effect?.flags?.netherscrolls?.nativeEffect || effect?.flags?.[MODULE]?.nsRuntimeEffect;
     for (const item of list(actor?.items))
       for (const effect of list(item.effects)) {
         if (effect.transfer !== false && !isNative(effect)) readForeign(effect, item);
@@ -235,4 +233,4 @@ function createFoundryEffectCollection({
   return { collect, levelsOf, ownerScope };
 }
 
-export { createFoundryEffectCollection };
+export { createFoundryEffectCollection, isNativeEffectExpired };

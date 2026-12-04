@@ -7,10 +7,6 @@ import { MODULE_ID, SETTINGS } from "./constants.js";
 import { registerNetherscrollsSettings } from "./registration.js";
 import { getNetherscrollsApiKey } from "./settings.js";
 import {
-  isNetherscrollsClassRepairUpdate,
-  queueNetherscrollsClassFeatureRepairForItem,
-} from "../foundry/class-features.js";
-import {
   applyNetherscrollsImportPackBanners,
   markNetherscrollsPackTitles,
   placeExistingNetherscrollsImportPacksInSidebarFolder,
@@ -75,10 +71,6 @@ function registerNetherscrollsHooks() {
     }
   );
 
-  Hooks.on("createItem", onNetherscrollsItemCreated);
-
-  Hooks.on("updateItem", onNetherscrollsItemUpdated);
-
   Hooks.on(
     "updateUser",
     /** Handle the registered event while register hooks. */ () => {
@@ -135,19 +127,6 @@ async function onNetherscrollsReady() {
     game.settings.get(MODULE_ID, SETTINGS.importQueuePolling) === true,
     { initialDelayMs: 60_000 }
   );
-}
-
-/** Imported writes repair their own grants; only user-created items need this follow-up. */
-function onNetherscrollsItemCreated(item, options) {
-  if (options?.netherscrollsTransfer) return;
-  queueNetherscrollsClassFeatureRepairForItem(item, { delay: 100 });
-}
-
-/** Debounce grant repairs only for relevant user edits to class items. */
-function onNetherscrollsItemUpdated(item, changes, options) {
-  if (options?.netherscrollsTransfer) return;
-  if (!isNetherscrollsClassRepairUpdate(changes)) return;
-  queueNetherscrollsClassFeatureRepairForItem(item, { delay: 100 });
 }
 
 export { registerNetherscrollsHooks };

@@ -21,6 +21,7 @@ function createFoundryEffectHooks({
   expireTurns,
   exportEffects,
   hasNative,
+  initializeEffectTracking,
   inspect,
   installAttributeAdapters,
   levelsOf,
@@ -36,6 +37,7 @@ function createFoundryEffectHooks({
   rollHitDie,
   rollNative,
   states,
+  trackEffectExpiry,
 }) {
   // When an activity applies a Netherscrolls definition, it becomes an active Foundry
   // effect: feature references are frozen with the caster's levels (as the API does at
@@ -131,6 +133,7 @@ function createFoundryEffectHooks({
       exhaustionBases.delete(this);
       const result = original.apply(this, args);
       prepare(this);
+      trackEffectExpiry(this);
       return result;
     };
     wrapped._nsEffects = true;
@@ -268,15 +271,16 @@ function createFoundryEffectHooks({
       /** Handle the registered event while handle install. */ () => refreshActors()
     );
     Hooks.on("renderApplicationV2", appendContextControls);
-    Hooks.once(
-      "ready",
-      /** Handle the lifecycle event while handle install. */ () =>
-        globalThis.setInterval?.(refreshActors, 30_000)
-    );
+    Hooks.on("canvasReady", initializeEffectTracking);
+    Hooks.once("ready", () => {
+      initializeEffectTracking();
+      globalThis.setInterval?.(refreshActors, 30_000);
+    });
     Hooks.on(
       "updateCombat",
       /** Handle the registered event while handle install. */ (combat, change) => {
         if (!("turn" in change) && !("round" in change)) return;
+        refreshActors();
         expireTurns(combat).catch(
           /** Handle the operation failure while handle install. */ (error) => report(null, error)
         );

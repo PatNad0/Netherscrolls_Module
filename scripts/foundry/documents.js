@@ -236,6 +236,7 @@ async function runNetherscrollsEmbeddedDocumentBatches(
   options = {},
   batchSize = 25
 ) {
+  const { stopOnError, ...writeOptions } = options;
   const update = method === "updateEmbeddedDocuments";
   const rows = Array.from(entries ?? []).map(
     /** Convert legacy `-=` deletion keys. */ (row) =>
@@ -246,10 +247,11 @@ async function runNetherscrollsEmbeddedDocumentBatches(
   if (options.netherscrollsTransfer) {
     for (const row of rows) {
       try {
-        const saved = await actor[method](documentType, [row], options);
+        const saved = await actor[method](documentType, [row], writeOptions);
         if (Array.isArray(saved)) results.push(...saved);
       } catch (error) {
         reportNetherscrollsTransferItemError(row?.name ?? documentType, error);
+        if (stopOnError) throw error;
       }
       await yieldNetherscrollsMainThread();
     }

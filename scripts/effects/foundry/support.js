@@ -20,7 +20,7 @@ function createFoundryEffectSupport() {
     const message = `${actor?.name ?? "Netherscrolls"}: ${error?.message ?? error}`;
     if (warnings.has(message)) return;
     warnings.add(message);
-    console.warn(`${MODULE} | NS effects | ${message}`);
+    console.warn(`${MODULE} | Effect conversion | ${message}`);
     globalThis.ui?.notifications?.warn?.(message);
   };
 

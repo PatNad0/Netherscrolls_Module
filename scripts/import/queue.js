@@ -27,6 +27,7 @@ import {
   SETTINGS,
 } from "../core/constants.js";
 import { getNetherscrollsApiKey } from "../core/settings.js";
+import { isPrimaryNetherscrollsGM } from "../core/utils.js";
 import { getActorCharacterId, normalizeNetherscrollsReferenceValue } from "../data/references.js";
 import { exportNetherscrollsCampaignActors } from "../export/transfer.js";
 import { findNetherscrollsActorByCharacterId } from "../foundry/actors.js";
@@ -420,9 +421,7 @@ function getNetherscrollsImportAcknowledgementKey(campaignId, importedCharacter)
 
 /** Restrict background queue ownership to the active GM selected by Foundry. */
 function isPrimaryNetherscrollsQueuePoller() {
-  if (!game?.user?.isGM) return false;
-  const activeGM = game?.users?.activeGM;
-  return !activeGM || activeGM.id === game.user.id;
+  return isPrimaryNetherscrollsGM();
 }
 
 /** Find actor for queued export. */

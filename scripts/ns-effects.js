@@ -1,17 +1,4 @@
-/* Native Netherscrolls numeric effects. No JavaScript evaluation of API formulas.
- *
- * Ownership model shared with ns-effects-foundry.js:
- * - Passive modifiers (library features, Netherscrolls character effects, Foundry item and
- *   permanent effects) are calculated here with Netherscrolls rules and exported to Netherscrolls.
- * - Active modifiers (temporary Foundry effects, activity-applied buffs) keep their Foundry
- *   lifecycle. Their numeric changes are read here so every total is counted exactly once,
- *   and they are never exported.
- * - Foundry keys without a Netherscrolls stat (custom traits, skill-only bonuses, flags, ...)
- *   remain applied by D&D5e itself.
- * - Grants (resistances, languages, proficiencies, advantage), speeds, senses, ability maximums,
- *   check bonuses and spell damage bonuses are translated both ways and resolved here, but
- *   D&D5e applies them through the projected changes; Netherscrolls never writes those fields.
- */
+/* Translate effect definitions for transfer between Netherscrolls and Foundry. */
 import { createEffectDefinitions } from "./effects/definitions.js";
 import { createEffectFormulaLanguage } from "./effects/formulas.js";
 import { createEffectStatRules } from "./effects/stats.js";
@@ -101,6 +88,8 @@ function initializeNetherscrollsEffects() {
     slug,
     stableId,
     foundryMode,
+    scopedSaveDC: translation.scopedSaveDC,
+    referenceToFoundry: translation.nsReferenceToFoundry,
     foundryFormula,
     foundryTargets,
     fromFoundryChange,

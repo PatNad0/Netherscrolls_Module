@@ -17,6 +17,7 @@ import {
   yieldNetherscrollsMainThreadIfNeeded,
 } from "../core/utils.js";
 import { normalizeNetherscrollsPersistentImagePath } from "../data/images.js";
+import { normalizeNetherscrollsActivityDamage } from "../data/item-fields.js";
 import {
   getNetherscrollsSourceId,
   isNetherscrollsDeleted,
@@ -91,6 +92,7 @@ function prepareNetherscrollsMonsterActorData(record) {
   dropNetherscrollsEffectReferences(data);
   for (const item of Array.isArray(data.items) ? data.items : []) {
     dropNetherscrollsEffectReferences(item);
+    normalizeNetherscrollsActivityDamage(item);
   }
 
   data.flags ??= {};

@@ -188,6 +188,12 @@ function toNumberOrNull(value) {
   return Number.isFinite(num) ? num : null;
 }
 
+function isPrimaryNetherscrollsGM() {
+  if (!globalThis.game?.user?.isGM) return false;
+  const activeGM = game.users?.activeGM;
+  return !activeGM || activeGM.id === game.user.id;
+}
+
 export {
   buildNetherscrollsStableId,
   createNetherscrollsMainThreadBudget,
@@ -197,6 +203,7 @@ export {
   getNetherscrollsApiRows,
   getNetherscrollsMetadataLine,
   hashNetherscrollsString,
+  isPrimaryNetherscrollsGM,
   normalizeNetherscrollsName,
   renderFoundryTransferPayload,
   replaceNetherscrollsDeletionKeys,

@@ -547,8 +547,8 @@ function getNetherscrollsCharacterOriginalClassId(character) {
 }
 
 /** Replace character-owned effects using stable provenance so a repeated import cannot stack old definitions. */
-async function reconcileNetherscrollsCharacterActorEffects(actor, effectSources, characterId) {
-  if (!Array.isArray(effectSources) || !effectSources.length) return { created: 0, updated: 0 };
+async function reconcileNetherscrollsCharacterActorEffects(actor, effectSources, characterId, { pruneMissing = true } = {}) {
+  if (!Array.isArray(effectSources)) return { created: 0, updated: 0 };
   const existingByKey = new Map();
   const duplicateExistingIds = [];
   for (const effect of Array.from(actor?.effects ?? [])) {
@@ -616,22 +616,13 @@ async function reconcileNetherscrollsCharacterActorEffects(actor, effectSources,
     if (pending.mode === "update") updates.push(pending.data);
     else creates.push(pending.data);
   }
-  if (duplicateExistingIds.length && actor?.deleteEmbeddedDocuments) {
-    await runNetherscrollsEmbeddedDocumentBatches(
-      actor,
-      "deleteEmbeddedDocuments",
-      "ActiveEffect",
-      duplicateExistingIds,
-      { render: false, netherscrollsTransfer: true }
-    );
-  }
   if (updates.length) {
     await runNetherscrollsEmbeddedDocumentBatches(
       actor,
       "updateEmbeddedDocuments",
       "ActiveEffect",
       updates,
-      { render: false, netherscrollsTransfer: true }
+      { render: false, netherscrollsTransfer: true, stopOnError: true }
     );
   }
   if (creates.length) {
@@ -640,9 +631,18 @@ async function reconcileNetherscrollsCharacterActorEffects(actor, effectSources,
       "createEmbeddedDocuments",
       "ActiveEffect",
       creates,
-      { render: false, renderSheet: false, netherscrollsTransfer: true }
+      { render: false, renderSheet: false, netherscrollsTransfer: true, stopOnError: true }
     );
   }
+  const obsolete = [...existingByKey].filter(([key, effect]) =>
+    (pruneMissing || effect.flags?.[MODULE_ID]?.characterBaseAdjustment) &&
+    !pendingByKey.has(key) && isNetherscrollsImportedCharacterDocument(effect, "importedCharacterEffect", characterId)
+  ).map(([, effect]) => effect.id);
+  const removed = [...duplicateExistingIds, ...obsolete];
+  if (removed.length) await runNetherscrollsEmbeddedDocumentBatches(
+    actor, "deleteEmbeddedDocuments", "ActiveEffect", removed,
+    { render: false, netherscrollsTransfer: true, stopOnError: true }
+  );
   return {
     created: creates.length,
     updated: updates.length,

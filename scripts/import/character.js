@@ -32,7 +32,7 @@ import {
   getNetherscrollsCharacterSpellcasting,
 } from "../data/character-items.js";
 import { sanitizeNetherscrollsImportResponseImages } from "../data/images.js";
-import { buildNetherscrollsPortableActiveEffects } from "../data/item-fields.js";
+import { buildNetherscrollsPortableActiveEffects, prepareNetherscrollsItemEffects } from "../data/item-fields.js";
 import { normalizeNetherscrollsReferenceValue } from "../data/references.js";
 import { findNetherscrollsActorByCharacterId } from "../foundry/actors.js";
 import { repairNetherscrollsActorClassFeatures } from "../foundry/class-features.js";
@@ -280,6 +280,9 @@ async function applyNetherscrollsCampaignCharacter(
     if (Array.isArray(importedCharacter.character.attunement))
       item.system.attuned = importedCharacter.character.attunement.some(matches);
   }
+  const levels = globalThis.NetherscrollsEffects.foundry.levelsOf({ items: content.items });
+  for (const item of content.items)
+    prepareNetherscrollsItemEffects(item, importedCharacter.character, levels);
   applyNetherscrollsCharacterEquipmentArmorClass(
     actorPayload,
     importedCharacter.character,
@@ -353,26 +356,6 @@ async function applyNetherscrollsCampaignCharacter(
     characterId,
     documentLinks,
   });
-  // A character effect exported from a passive Foundry effect that is still on the actor
-  // (for example an item's own effect) must not be imported again as a second copy.
-  const isForeignMirror = globalThis.NetherscrollsEffects?.foundry?.isForeignMirror;
-  const importedEffectSources =
-    typeof isForeignMirror === "function"
-      ? effectSources.filter(
-          /** Keep entries that satisfy the condition while apply campaign character. */ (effect) =>
-            !isForeignMirror(actor, effect)
-        )
-      : effectSources;
-  onProgress?.(
-    `adding or updating ${importedEffectSources.length} effect${importedEffectSources.length === 1 ? "" : "s"}...`
-  );
-  const effectResult = await reconcileNetherscrollsCharacterActorEffects(
-    actor,
-    importedEffectSources,
-    characterId
-  );
-  await yieldNetherscrollsMainThread();
-  debugNetherscrollsCharacterImport("Reconciled character effects.", { characterId, effectResult });
   let repairedFeatures = 0;
   try {
     onProgress?.("repairing class features...");
@@ -400,6 +383,38 @@ async function applyNetherscrollsCampaignCharacter(
     reportNetherscrollsTransferItemError("Class features", err);
     throw err;
   }
+
+  // A character effect exported from a passive Foundry effect that is still on the actor
+  // (for example an item's own effect) must not be imported again as a second copy.
+  const { isForeignMirror } = globalThis.NetherscrollsEffects.foundry;
+  const passiveOrigins = new Set();
+  for (const item of actor.items) {
+    for (const effect of item.effects ?? []) {
+      const flags = effect.flags?.netherscrolls;
+      if (effect.transfer && flags?.nativeEffect?._id)
+        passiveOrigins.add(JSON.stringify([flags.sourceId, flags.featureId, flags.nativeEffect._id]));
+    }
+  }
+  const importedEffectSources = effectSources.filter(effect => {
+    const origin = effect.flags?.netherscrolls?.nativeEffect?.origin;
+    if (origin && (!origin.characterId || origin.characterId === characterId) && passiveOrigins.has(
+      JSON.stringify([origin.sourceId ?? origin.itemId, origin.featureId, origin.effectId])
+    )) return false;
+    return !isForeignMirror(actor, effect);
+  });
+  onProgress?.(
+    `adding or updating ${importedEffectSources.length} effect${importedEffectSources.length === 1 ? "" : "s"}...`
+  );
+  const effectResult = await reconcileNetherscrollsCharacterActorEffects(
+    actor,
+    importedEffectSources,
+    characterId,
+    { pruneMissing: ["effects", "activeBonuses", "activeEffects"].some(
+      key => Array.isArray(importedCharacter.character[key])
+    ) }
+  );
+  await yieldNetherscrollsMainThread();
+  debugNetherscrollsCharacterImport("Reconciled character effects.", { characterId, effectResult });
 
   await globalThis.NetherscrollsEffects.features.initializeActor(
     actor,

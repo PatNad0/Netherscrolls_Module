@@ -39,7 +39,6 @@ import {
 } from "./images.js";
 import { buildFoundryExportPayload } from "./payload.js";
 import { applyFoundryExportCanonicalIds } from "./repairs.js";
-import { repairNetherscrollsActorClassFeatures } from "../foundry/class-features.js";
 import { scheduleNetherscrollsActorSheetRender } from "../foundry/documents.js";
 import {
   findOrCreateNetherscrollsCharacterFolder,
@@ -67,17 +66,6 @@ async function exportActorToNetherscrolls(actor) {
   ui?.notifications?.info?.(
     `Sending ${actorName} through the Netherscrolls${guildName ? ` (${guildName})` : ""}...`
   );
-  try {
-    const repairResult = await repairNetherscrollsActorClassFeatures(actor, { notify: false });
-    if (repairResult.created > 0) {
-      ui?.notifications?.info?.(
-        `Netherscrolls added ${repairResult.created} missing class feature${repairResult.created === 1 ? "" : "s"}.`
-      );
-    }
-  } catch (err) {
-    console.warn(`${MODULE_ID} | Unable to repair class features before Foundry Export.`, err);
-  }
-
   await yieldNetherscrollsMainThread();
   const exportPayload = buildFoundryExportPayload(actor);
   await yieldNetherscrollsMainThread();

@@ -1,6 +1,5 @@
 /**
- * Plan shared resource providers and prepare native feature activities.
- * Keep pool identity stable across preparations, then persist only the source fields Foundry owns.
+ * Write owned D&D5e activities and their shared resource links during character import.
  */
 
 /** Create native feature resources. */
@@ -25,32 +24,9 @@ function createNativeFeatureResources({ MODULE, NS, build, clone, definition, li
     return `${type}:${source}:${feature._id ?? feature.id}`;
   }
 
-  // Apply leaves in place: consumption targets and damage parts are DataModels.
-  /** Update DataModel leaves in place and preserve Set containers expected by Foundry. */
-  function assign(target, data) {
-    for (const [key, value] of Object.entries(data)) {
-      if (target[key] instanceof Set && Array.isArray(value)) {
-        target[key].clear();
-        for (const entry of value) target[key].add(entry);
-      } else if (
-        value &&
-        typeof value === "object" &&
-        target[key] &&
-        typeof target[key] === "object"
-      ) {
-        if (
-          Array.isArray(value) &&
-          Array.isArray(target[key]) &&
-          value.length !== target[key].length
-        )
-          target[key] = clone(value);
-        else assign(target[key], value);
-      } else target[key] = clone(value);
-    }
-  }
-
   /** Choose a stable provider for each shared pool so spending it cannot move its ownership on the next preparation. */
-  function plan(actor, state, seed) {
+  function plan(actor, seed) {
+    let fallbackValues;
     const rows = [],
       pools = new Map(),
       levels = NS.foundry.levelsOf(actor);
@@ -60,20 +36,32 @@ function createNativeFeatureResources({ MODULE, NS, build, clone, definition, li
         if (!feature) continue;
         const scope = { ...levels, ...NS.foundry.ownerScope(item, levels) };
         const original = activity.toObject ? activity.toObject() : clone(activity);
-        const prepared = build(feature, original, scope, state.result);
+        let prepared;
+        try {
+          prepared = build(feature, original, scope);
+        } catch {
+          // Some service-only references have no roll-data path. Bind just those
+          // references at import; ability, proficiency and class rolls stay live.
+          try {
+            fallbackValues ??= NS.foundry.collectState(actor).result.values;
+            scope.fallbackValues = fallbackValues;
+            prepared = build(feature, original, scope);
+          } catch (error) {
+            console.warn(`Character import: ${item.name} / ${activity.name} needs manual configuration.`, error);
+            continue;
+          }
+        }
         prepared.flags[MODULE] = { ...prepared.flags[MODULE], nativeFeature: clone(feature) };
         const key = identity(item, feature),
           row = { item, activity, feature, prepared, key, scope };
         rows.push(row);
         if (!feature.usage && feature.consumption?.target !== "item") continue;
         if (seed) prepared.uses.spent = number(seed.get(key));
-        if (
-          feature.usage?.unlimitedFromLevel &&
-          scope.classLevel >= feature.usage.unlimitedFromLevel
-        ) {
-          prepared.consumption.targets[0].value = "0";
-          prepared.consumption.targets[0].scaling = { mode: "", formula: "" };
-          prepared.consumption.scaling.allowed = false;
+        if (feature.usage?.unlimitedFromLevel) {
+          const target = prepared.consumption.targets[0];
+          const level = NS.referenceToFoundry("class.level", scope);
+          target.value = `(${target.value}) * min(1, max(0, ${feature.usage.unlimitedFromLevel} - ${level}))`;
+          if (scope.classLevel >= feature.usage.unlimitedFromLevel) prepared.consumption.scaling.allowed = false;
         }
         if (feature.usage?.pool || feature.consumption?.target === "item") {
           const group = pools.get(key) ?? [];
@@ -95,51 +83,23 @@ function createNativeFeatureResources({ MODULE, NS, build, clone, definition, li
       const itemPool = provider.feature.consumption?.target === "item";
       const data = itemPool
         ? clone(provider.item.system.uses)
-        : clone(
-            group.reduce(
-              /** Combine entries into a result while handle plan. */ (a, b) =>
-                a.prepared.uses.max >= b.prepared.uses.max ? a : b
-            ).prepared.uses
-          );
-      data.spent = seed
+        : clone(provider.prepared.uses);
+      if (!itemPool) {
+        const maxima = [...new Set(group.map(row => row.prepared.uses.max))];
+        data.max = maxima.length > 1 ? `max(${maxima.join(", ")})` : maxima[0];
+      }
+      data.spent = seed.has(key) || !itemPool
         ? number(seed.get(key))
         : number(provider.item._source?.system?.uses?.spent ?? provider.item.system.uses?.spent);
-      data.value = Math.max(0, number(data.max) - data.spent);
       provider.pool = data;
       for (const row of group) {
         row.prepared.uses = { spent: 0, max: "", recovery: [] };
         row.prepared.consumption.targets[0].target = provider.item.id ?? provider.item._id;
-        row.prepared.consumption.scaling.max = String(
-          Math.max(1, data.value - number(row.feature.consumption?.amount ?? 1) + 1)
-        );
+        // D&D5e validates the cost against the provider's current uses when spent.
+        row.prepared.consumption.scaling.max = "";
       }
     }
-    for (const row of rows)
-      if (row.prepared.uses.max !== "")
-        row.prepared.uses.value = Math.max(
-          0,
-          number(row.prepared.uses.max) - row.prepared.uses.spent
-        );
     return rows;
-  }
-
-  /** Prepare actor. */
-  function prepareActor(actor, state) {
-    const rows = plan(actor, state),
-      providers = new Set(
-        rows
-          .filter(
-            /** Keep entries that satisfy the condition while prepare actor. */ (row) => row.pool
-          )
-          .map(/** Transform each entry while prepare actor. */ (row) => row.item)
-      );
-    for (const row of rows) {
-      for (const key of ["roll", "attack", "save", "damage", "healing", "uses", "consumption"])
-        if (row.prepared[key]) assign((row.activity[key] ??= {}), row.prepared[key]);
-      if (row.pool) assign(row.item.system.uses, row.pool);
-      else if (row.feature.usage?.pool && !providers.has(row.item))
-        assign(row.item.system.uses, { max: "", spent: 0, value: 0, recovery: [] });
-    }
   }
 
   /** Handle source activity. */
@@ -151,30 +111,56 @@ function createNativeFeatureResources({ MODULE, NS, build, clone, definition, li
     return data;
   }
 
-  /** Prepare ephemeral item clones as well as their source so scaling cannot restore stale formulas. */
-  function prepareActivity(activity, state) {
-    const actor = activity.actor,
-      id = activity.id ?? activity._id;
-    const row = plan(actor, state).find(
-      /** Find the matching entry while prepare activity. */
-      (row) =>
-        (row.item.id ?? row.item._id) === (activity.item.id ?? activity.item._id) &&
-        (row.activity.id ?? row.activity._id) === id
-    );
-    if (!row) return;
-    // dnd5e rolls an ephemeral Item clone and may re-prepare it when scaling.
-    // Bind the clone's source too, so that re-preparation cannot restore stale rolls.
-    if (activity.item !== row.item)
-      activity.item.updateSource?.({ [`system.activities.${id}`]: sourceActivity(row.prepared) });
-    const targets = new Set([activity, activity.item.system.activities.get?.(id)]);
-    for (const target of targets)
-      if (target) {
-        for (const key of ["roll", "attack", "save", "damage", "healing", "uses", "consumption"])
-          if (row.prepared[key]) assign((target[key] ??= {}), row.prepared[key]);
+  /** Wire scoped DC bonuses once. D&D5e then applies the effects and evaluates the saved formulas. */
+  async function linkSaveDCBonuses(actor, updates) {
+    const groups = new Map();
+    const items = list(actor.items);
+    for (const effect of [...list(actor.effects), ...items.flatMap(item => list(item.effects))]) {
+      const entry = effect.flags?.netherscrolls?.nativeEffect;
+      const id = NS.scopedSaveDC(entry);
+      if (id && list(effect.system?.changes ?? effect.changes).some(change =>
+        change.key === `flags.world.saveDCBonuses.${id}`
+      )) groups.set(id, entry.filters);
+    }
+    if (!groups.size) return;
+    const defaults = Object.fromEntries([...groups.keys()].map(id => [id, 0]));
+    await actor.update({ "flags.world.saveDCBonuses": defaults }, { render: false });
+    for (const item of items) {
+      const ns = item.flags?.netherscrolls;
+      const sourceClass = items.find(cls => cls.type === "class" && ns?.classId &&
+        cls.flags?.netherscrolls?.id === ns.classId);
+      const declaredClass = Object.hasOwn(ns ?? {}, "classId");
+      const spellClass = item.type !== "spell" ? null : declaredClass
+        ? sourceClass?.system?.identifier ?? ns.classId
+        : item.system?.classIdentifier || item.system?.sourceItem?.split?.("class:")[1] || ns?.castAsClass;
+      for (const activity of list(item.system?.activities)) {
+        if (!activity.save?.dc) continue;
+        const flags = activity.flags?.netherscrolls ?? {};
+        const feature = definition(activity);
+        const featureTags = [
+          ...list(flags.featureTags ?? flags.tags ?? ns?.featureTags ?? item.flags?.[MODULE]?.tags),
+          feature?.usage?.pool,
+        ].filter(Boolean);
+        const context = { spellClass, featureTags };
+        const terms = [...groups].filter(([, filters]) => NS.matchesFilters(filters, context))
+          .map(([id]) => `@flags.world.saveDCBonuses.${id}`);
+        if (!terms.length) continue;
+        const itemId = item.id ?? item._id;
+        const update = updates.get(itemId) ?? { _id: itemId };
+        const path = `system.activities.${activity.id ?? activity._id}`;
+        const dc = update[path]?.save?.dc ?? activity.save.dc;
+        const bonus = String(dc.bonus ?? "");
+        const additions = terms.filter(term => !bonus.includes(term));
+        if (!additions.length) continue;
+        const formula = [bonus && `(${bonus})`, ...additions].filter(Boolean).join(" + ");
+        if (update[path]) dc.bonus = formula;
+        else update[`${path}.save.dc.bonus`] = formula;
+        updates.set(itemId, update);
       }
+    }
   }
 
-  /** Seed persisted feature usage after import using the same pool identity plan as runtime preparation. */
+  /** Persist activity formulas, initial usage, and shared providers once at import. */
   async function initializeActor(actor, character) {
     for (const item of list(actor.items))
       for (const activity of list(item.system?.activities)) {
@@ -191,14 +177,13 @@ function createNativeFeatureResources({ MODULE, NS, build, clone, definition, li
           .join("")
           .slice(0, 24);
       }
-    const state = NS.foundry.collectState(actor);
     const seed = new Map(
       (character.featureUsage ?? []).map(
         /** Transform each entry while initialize actor. */ (row) => [row.key, row.spent]
       )
     );
     const updates = new Map();
-    for (const row of plan(actor, state, seed)) {
+    for (const row of plan(actor, seed)) {
       const id = row.item.id ?? row.item._id,
         update = updates.get(id) ?? { _id: id };
       const activity = sourceActivity(row.prepared);
@@ -211,11 +196,12 @@ function createNativeFeatureResources({ MODULE, NS, build, clone, definition, li
         update["system.uses"] = { spent: 0, max: "", recovery: [] };
       updates.set(id, update);
     }
+    await linkSaveDCBonuses(actor, updates);
     if (updates.size)
       await actor.updateEmbeddedDocuments("Item", [...updates.values()], { render: false });
   }
 
-  return { identity, initializeActor, plan, prepareActivity, prepareActor };
+  return { identity, initializeActor };
 }
 
 export { createNativeFeatureResources };

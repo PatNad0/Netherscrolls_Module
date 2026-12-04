@@ -285,7 +285,7 @@ function buildFoundryExportPayload(actor) {
       (effect) =>
         !effect.flags?.[MODULE_ID]?.appliedActivation &&
         !effectRuntime?.isForeignMirror?.(actor, effect) &&
-        (effect.flags?.[MODULE_ID]?.nsRuntimeEffect ||
+        (effect.flags?.netherscrolls?.nativeEffect || effect.flags?.[MODULE_ID]?.nsRuntimeEffect ||
           !ignoredIds.has(
             String(effect.origin ?? "")
               .split(".Item.")[1]
@@ -600,7 +600,7 @@ function extractNetherscrollsPortableActiveBonuses(effects) {
       grant != null
         ? null
         : toTrimmedStringOrNull(
-            flags?.nsRuntimeEffect ? flags.nativeActiveBonus?.bonus : changes[0]?.value
+            nativeActiveBonus.bonus ?? changes[0]?.value
           );
     if (bonus == null && grant == null) continue;
     const effectKey = toTrimmedStringOrNull(flags.effectKey) ?? "";

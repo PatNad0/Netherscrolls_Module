@@ -32,6 +32,15 @@ function createNativeFeatureFormulas() {
 
   /** Bind native references to the current feature scope and reject unsupported mappings. */
   function formula(value, scope = {}, result) {
+    if (!result && Array.isArray(value?.byLevel) && value.byLevel.length &&
+        value.byLevel.every(row => typeof row.value === "number")) {
+      const rows = [...value.byLevel].sort((a, b) => a.level - b.level);
+      const level = NS.referenceToFoundry("class.level", scope);
+      // Each threshold adds the difference from the previous row.
+      return [String(rows[0].value), ...rows.slice(1).map((row, i) =>
+        `(${row.value - rows[i].value} * min(1, max(0, ${level} - ${row.level - 1})))`
+      )].join(" + ");
+    }
     value = pick(value, scope);
     if (result)
       return NS.formulaValue(
@@ -44,14 +53,11 @@ function createNativeFeatureFormulas() {
       ).formula;
     return NS.serialize(NS.parseFormula(value).ast, {
       ref: /** Handle ref. */ (reference) => {
-        const level = NS.featureReference(reference, scope);
-        if (level != null) return level;
-        if (/^abilities\.(str|dex|con|int|wis|cha)\.(mod|total)$/.test(reference))
-          return `@${reference.replace(/\.total$/, ".value")}`;
         if (reference === "proficiencyBonus.total") return "@attributes.prof";
-        if (reference === "SaveDC.total") return "@attributes.spelldc";
-        if (reference === "hp.max.total") return "@attributes.hp.max";
-        // Validate unsupported references instead of silently substituting zero.
+        const path = NS.referenceToFoundry(reference, scope);
+        if (path != null) return path;
+        const resolved = scope.fallbackValues?.[NS.referenceTarget(reference)];
+        if (Number.isFinite(resolved)) return resolved;
         throw new Error(`Unmapped feature reference ${reference}`);
       },
       dice: /** Handle dice. */ (count, sides) => `(${count})d(${sides})`,
@@ -63,21 +69,14 @@ function createNativeFeatureFormulas() {
     const scaling = usage.scaling;
     let value = usage.maxCharge;
     if (scaling?.type === "classLevel")
-      value = (scope.classLevel ?? scope.total ?? 1) * number(scaling.multiplier ?? 1);
+      value = `class.level * ${number(scaling.multiplier ?? 1)}`;
     else if (scaling?.type === "proficiencyBonus") value = "proficiencyBonus.total";
     else if (scaling?.type === "abilityModifier")
       value = `max(${number(scaling.minimum)}, abilities.${scaling.ability}.mod + ${number(scaling.offset)})`;
-    else if (scaling?.type === "table")
-      value =
-        [...scaling.levels]
-          .sort(/** Order the entries while handle maximum. */ (a, b) => a.level - b.level)
-          .filter(
-            /** Keep entries that satisfy the condition while handle maximum. */ (row) =>
-              row.level <= (scope.classLevel ?? 0)
-          )
-          .at(-1)?.value ?? usage.maxCharge;
+    else if (scaling?.type === "table" && scaling.levels?.length)
+      value = { byLevel: [{ level: 0, value: usage.maxCharge }, ...scaling.levels] };
     const bound = formula(value, scope, result);
-    if (!result) return `max(0, floor(${bound}))`;
+    if (!result) return `max(${number(scaling?.minimum)}, floor(${bound}))`;
     const evaluated = NS.formulaValue(
       bound,
       /** Perform the callback while handle maximum. */ () => undefined

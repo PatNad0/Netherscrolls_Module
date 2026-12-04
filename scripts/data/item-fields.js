@@ -35,6 +35,23 @@ function normalizeNetherscrollsActivities(source) {
     : {};
 }
 
+// Older payloads repeat the structured damage type on the dice themselves.
+// Keep the arithmetic and the part's type intact for D&D5e's formula field.
+function normalizeNetherscrollsActivityDamage(item) {
+  for (const activity of Object.values(item?.system?.activities ?? {})) {
+    if (!Array.isArray(activity?.damage?.parts)) continue;
+    for (const part of activity.damage.parts) {
+      const formula = part?.custom?.formula;
+      if (typeof formula !== "string" || !formula.includes("[") || part.types?.length !== 1)
+        continue;
+      const cleaned = formula.replace(/(?<![\w.@])(\d*d\d+)\[([a-z]+)\]/gi, (term, dice, type) =>
+        type.toLowerCase() === part.types[0] ? dice : term
+      );
+      if (!cleaned.includes("[") && !cleaned.includes("]")) part.custom.formula = cleaned;
+    }
+  }
+}
+
 /** Determine whether object entries. */
 function hasNetherscrollsObjectEntries(value) {
   return Boolean(
@@ -95,6 +112,7 @@ function buildNetherscrollsAuthoritativeItemEffects(documentData, source, source
 
 /** Persist provenance and authoritative effect definitions together for later reconciliation and export. */
 function applyNetherscrollsImportFlags(documentData, source, netherscrollsId) {
+  normalizeNetherscrollsActivityDamage(documentData);
   documentData.effects = buildNetherscrollsAuthoritativeItemEffects(
     documentData,
     source,
@@ -120,6 +138,57 @@ function applyNetherscrollsImportFlags(documentData, source, netherscrollsId) {
   if (source?.isHomebrew != null)
     documentData.flags[MODULE_ID].isHomebrew = Boolean(source.isHomebrew);
   globalThis.NetherscrollsEffects.features.translateItem(documentData, source);
+}
+
+/** Rebuild old compendium projections on the owned copy, keeping activity effect IDs. */
+function prepareNetherscrollsItemEffects(item, character = null, levels = { classes: {} }) {
+  const NS = globalThis.NetherscrollsEffects;
+  const scope = { ...levels, ...NS.foundry.ownerScope(item, levels) };
+  item.effects = (item.effects ?? []).map(effect => {
+    const flags = effect.flags?.netherscrolls;
+    const old = effect.flags?.[MODULE_ID];
+    const entry = flags?.nativeEffect ?? old?.nativeActiveBonus;
+    if (!entry?.stat) return effect;
+    const application = flags?.effectApplication ??
+      { mode: effect.transfer === false ? "activated" : "passive" };
+    const converted = NS.createEffect(entry, {
+      sourceId: flags?.sourceId ?? item.flags?.netherscrolls?.id,
+      featureId: flags?.featureId,
+      projection: effect,
+      name: effect.name,
+      application,
+      scope: { ...scope, ownedCharacter: Boolean(character) && application.mode !== "activated" },
+    });
+    if (old?.proficiencyFeature && /^(skills|savingThrows|tools)\.[^.]+\.prof(?:\.totalOverride)?$/.test(entry.stat) &&
+        (character?.featureSelectionState || character?.featureSelectionGrants?.some(
+          grant => grant.featureId === flags?.featureId && grant.type === "proficiency"
+        ))) converted.disabled = true;
+    return converted;
+  });
+
+  const mechanic = item.flags?.[MODULE_ID]?.nativeMechanics;
+  if (!mechanic) return;
+  // Prefer a system-authored effect if this feature already has one for the mechanic.
+  const changes = item.effects.flatMap(effect => effect.system?.changes ?? effect.changes ?? []);
+  let change;
+  if (mechanic.type === "jackOfAllTrades") {
+    change = { key: "flags.dnd5e.jackOfAllTrades", mode: 5, value: "true" };
+  } else if (mechanic.type === "unarmoredDefense") {
+    const calc = { wis: "unarmoredMonk", con: "unarmoredBarb", cha: "unarmoredBard" }[mechanic.ability];
+    if (calc) change = globalThis.CONFIG?.DND5E?.armorClasses?.unarmored
+      ? { key: "system.attributes.ac.calcs", mode: 2, value: calc }
+      : { key: "system.attributes.ac.calc", mode: 5, value: calc };
+  } else if (mechanic.type === "auraOfProtection" && globalThis.CONFIG?.DND5E?.activeEffectChangeTypes?.["dnd5e.bonus"]) {
+    change = { key: "save", type: "dnd5e.bonus", value: "max(1, @abilities.cha.mod)",
+      conditions: JSON.stringify([{ k: "attributes.hp.value", o: "gt", v: 0 },
+        { o: "NOT", v: { k: "statuses.unconscious", v: 1 } },
+        { o: "NOT", v: { k: "statuses.dead", v: 1 } }]) };
+  }
+  if (!change || changes.some(row => row.key === change.key && row.value === change.value)) return;
+  const id = NS.stableId(`mechanic:${mechanic.type}`);
+  if (item.effects.some(effect => effect._id === id)) return;
+  item.effects.push({ _id: id, name: item.name, transfer: true, changes: [change],
+    flags: { [MODULE_ID]: { importedMechanic: true } } });
 }
 
 /** Build portable active effects. */
@@ -148,6 +217,7 @@ function buildNetherscrollsPortableActiveEffects(source, { excludedIds = null } 
         globalThis.NetherscrollsEffects.createEffect(entry, {
           sourceId: source?._id ?? source?.id ?? "",
           actor: true,
+          scope: { ownedCharacter: true },
         })
     );
 }
@@ -159,7 +229,9 @@ export {
   getNetherscrollsNativeEffectKey,
   hasNetherscrollsObjectEntries,
   normalizeNetherscrollsActivities,
+  normalizeNetherscrollsActivityDamage,
   normalizeNetherscrollsItemUses,
+  prepareNetherscrollsItemEffects,
   sanitizeNetherscrollsActivityTargets,
   sanitizeNetherscrollsFormulaCount,
   sanitizeNetherscrollsTargetData,

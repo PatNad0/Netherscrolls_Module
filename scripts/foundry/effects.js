@@ -65,6 +65,13 @@ function getNetherscrollsEmbeddedEffectSignatures(value) {
           id: effect._id ?? effect.id ?? null,
           native: effect.flags?.netherscrolls ?? effect.flags?.[MODULE_ID] ?? null,
           name: toTrimmedStringOrNull(effect.name) ?? "",
+          description: effect.description ?? "",
+          conditions: effect.system?.conditions || "{}",
+          duration: [
+            effect.duration?.value ?? effect.duration?.rounds ?? effect.duration?.seconds ?? null,
+            effect.duration?.units ?? (effect.duration?.rounds ? "rounds" : "seconds"),
+            effect.duration?.expiry ?? (effect.duration?.value != null && globalThis.game?.release?.generation >= 14 ? "turnStart" : null),
+          ],
           disabled: Boolean(effect.disabled),
           transfer: Boolean(effect.transfer),
           changes: (Array.isArray(effect.system?.changes)
@@ -77,6 +84,9 @@ function getNetherscrollsEmbeddedEffectSignatures(value) {
               key: toTrimmedStringOrNull(change?.key) ?? "",
               type: getNetherscrollsChangeType(change),
               value: String(change?.value ?? ""),
+              conditions: change.conditions || "{}",
+              replacement: change.replacement ?? "",
+              priority: change.priority ?? null,
             })
           ),
         })

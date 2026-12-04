@@ -11,6 +11,7 @@ import {
 } from "../core/utils.js";
 import { normalizeNetherscrollsFeatType } from "./feats.js";
 import { normalizeNetherscrollsImportImagePath } from "./images.js";
+import { normalizeNetherscrollsActivityDamage } from "./item-fields.js";
 import {
   duplicateNetherscrollsDocumentData,
   getItemNetherId,
@@ -229,6 +230,7 @@ function prepareNetherscrollsCharacterActorItemData(
   // feature links, and other configuration remain from the compendium.
   const data = document ? fromCompendium : sourceData;
   if (document) applyNetherscrollsCharacterItemState(data, sourceData);
+  normalizeNetherscrollsActivityDamage(data);
   const sourceEmbeddedId = getNetherscrollsFoundryEmbeddedId(sourceData?._id ?? source?._id);
   delete data._id;
   delete data.id;

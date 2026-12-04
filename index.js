@@ -1,4 +1,4 @@
-// Load the native rules before any Foundry integration registers its hooks.
+// Load transfer converters before registering the module interface.
 import "./scripts/ns-effects.js";
 import "./scripts/ns-features.js";
 import "./scripts/ns-effects-foundry.js";

@@ -2,6 +2,7 @@
  * Own optional initiative rerolls and NPC death saves during combat updates.
  * Keep handler references local so toggling settings can remove exactly the registered hook.
  */
+import { isPrimaryNetherscrollsGM } from "../core/utils.js";
 
 let rerollInitHandler = null;
 
@@ -28,7 +29,7 @@ function buildRerollInitHandler() {
   const lastByCombat = {};
 
   return /** Perform the callback while build reroll init handler. */ async (combat, changed) => {
-    if (!game?.user?.isGM) return;
+    if (!isPrimaryNetherscrollsGM()) return;
     if (!combat?.isActive) return;
     if (!Object.prototype.hasOwnProperty.call(changed ?? {}, "round")) return;
     const round = Number(changed.round);
@@ -47,7 +48,7 @@ function buildRerollInitHandler() {
             updateTurn: false,
             messageOptions: { create: false },
           });
-          await combat.update({ turn: 0 });
+          if (combat.turn !== 0) await combat.update({ turn: 0 });
         } catch (err) {
           console.error("Reroll each round FAILED:", err);
         }
@@ -81,7 +82,7 @@ function buildNpcDeathSaveHandler() {
     combat,
     changed
   ) => {
-    if (!game?.user?.isGM) return;
+    if (!isPrimaryNetherscrollsGM()) return;
     if (!combat?.isActive) return;
     if (
       !Object.prototype.hasOwnProperty.call(changed ?? {}, "turn") &&

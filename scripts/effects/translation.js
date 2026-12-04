@@ -345,6 +345,7 @@ function createEffectTranslation({
     let match;
     if (/^class\.level$/i.test(reference))
       return scope.classIdentifier ? `@classes.${scope.classIdentifier}.levels` : "@details.level";
+    if (reference === "attunement.count") return "@attributes.attunement.value";
     if (/^level\.total$/i.test(reference)) return "@details.level";
     if ((match = /^classes\.([a-z][a-z0-9]*)\.level$/i.exec(reference)))
       return `@classes.${match[1].toLowerCase()}.levels`;
@@ -364,6 +365,9 @@ function createEffectTranslation({
     // Derived D&D5e totals (5.x roll-data paths). D&D5e computes these after applying
     // effects, so they are only offered to fields it evaluates at roll time (ROLL_TIME_KEY).
     if (!derived) return null;
+    if (target === "hp.max") return "@attributes.hp.max";
+    if (target === "armorClass") return "@attributes.ac.value";
+    if (target === "initiative") return "@attributes.init.total";
     if (target === "SaveDC") return "@attributes.spell.dc";
     if ((match = new RegExp(`^savingThrows\\.${ABILITY}$`).exec(target)))
       return `@abilities.${match[1]}.save.value`;
@@ -374,11 +378,7 @@ function createEffectTranslation({
     return null;
   }
 
-  // Real Foundry changes for an unconditional NS effect, so D&D5e applies it to any actor
-  // (an NPC target of an activity, an actor without a Netherscrolls character). On
-  // Netherscrolls actors the runtime recalculates these fields, so they never count twice.
-  // D&D5e bonus fields passed to the roll as formulas and evaluated with full roll data.
-  // Every other field is resolved during preparation, before derived totals exist.
+  // Roll bonuses can use values that D&D5e derives after applying ordinary effects.
   const ROLL_TIME_KEY =
     /^system\.(?:abilities\.[a-z]+\.bonuses\.save|(?:skills|tools)\.[^.]+\.bonuses\.check|bonuses\.[mr][ws]ak\.attack)$/;
 
@@ -427,9 +427,50 @@ function createEffectTranslation({
     return [];
   }
 
-  /** Project only mechanics Foundry can apply with the same scope; leave roll-time-only bonuses to the adapter. */
+  // D&D5e 6 stores these conditions on the roll rule and checks them against
+  // the actual weapon, selected ability, attack mode and damage part at roll time.
+  function weaponRollRule(entry, value) {
+    const match = /^(ToHit|Damage)(Str|Dext)(?:\.(?:misc|bonus))?$/.exec(entry.stat);
+    if (!match || !globalThis.CONFIG?.DND5E?.activeEffectChangeTypes?.["dnd5e.bonus"]) return [];
+    const key = match[1] === "ToHit" ? "attack" : "damage";
+    const conditions = [
+      { k: "roll.attack.classification", v: "weapon" },
+      { k: "roll.ability", v: match[2] === "Str" ? "str" : "dex" },
+    ];
+    for (const [filter, choices] of Object.entries(entry.filters ?? {})) {
+      if (!Array.isArray(choices) || !choices.length) return [];
+      if (filter === "rollTypes" && choices.includes(key)) continue;
+      const path = {
+        attackKinds: "roll.attack.type",
+        damageTypes: key === "damage" ? "roll.damage.type" : null,
+        weaponIds: "roll.item.flags.netherscrolls.id",
+      }[filter];
+      if (!path) return [];
+      const options = choices.map(v => ({ k: path, v }));
+      conditions.push(options.length === 1 ? options[0] : { o: "OR", v: options });
+    }
+    return [{ type: "dnd5e.bonus", key, value, conditions: JSON.stringify(conditions) }];
+  }
+
+  // Save activities have a native DC bonus formula. During character import,
+  // matching activities read this numeric world flag from the actor's roll data.
+  function scopedSaveDC(entry) {
+    if (!/^(?:SaveDC)(?:\.(?:misc|bonus))?$/.test(entry?.stat) ||
+        !globalThis.CONFIG?.DND5E?.activeEffectChangeTypes?.["dnd5e.bonus"] ||
+        !/^[+-]?(?:\d+(?:\.\d+)?)$/.test(String(entry.bonus).trim())) return null;
+    const filters = Object.entries(entry.filters ?? {}).sort(([a], [b]) => a.localeCompare(b));
+    if (!filters.length || !filters.every(([key, values]) =>
+      ["spellClasses", "featureTags"].includes(key) && Array.isArray(values) && values.length
+    )) return null;
+    const identity = filters.map(([key, values]) => [key, [...new Set(values)].sort()]);
+    return globalThis.NetherscrollsEffects.stableId(JSON.stringify(identity));
+  }
+
+  /** Project mechanics only where the system can preserve their scope. */
   function projectChanges(entry, scope) {
     if (!entry?.stat) return [];
+    const dc = scope.ownedCharacter && scopedSaveDC(entry);
+    if (dc) return [{ key: `flags.world.saveDCBonuses.${dc}`, mode: 2, value: Number(entry.bonus) }];
     const scopedSpellAttack =
       /^(?:ToHitMagic(?:\.(?:misc|bonus))?|DamageMagic\.bonus)$/.test(entry.stat) &&
       Object.keys(entry.filters ?? {}).every(
@@ -441,7 +482,8 @@ function createEffectTranslation({
         /** Check whether all entries match while project changes. */ (kind) =>
           ["melee", "ranged"].includes(kind)
       );
-    if (hasFilters(entry) && !scopedSpellAttack) return [];
+    const weaponRoll = /^(ToHit|Damage)(Str|Dext)(?:\.(?:misc|bonus))?$/.test(entry.stat);
+    if (hasFilters(entry) && !scopedSpellAttack && !weaponRoll) return [];
     if (isGrantStat(entry.stat)) return grantChanges(entry);
     let parsed;
     try {
@@ -463,6 +505,7 @@ function createEffectTranslation({
     const value = render(true),
       early = render(false);
     if (value == null) return [];
+    if (weaponRoll) return weaponRollRule(entry, value);
     const override = entry.stat.endsWith(".totalOverride");
     const stat = entry.stat.replace(/\.totalOverride$/, "");
     const valueFor = /** Handle value for. */ (key) => (ROLL_TIME_KEY.test(key) ? value : early);
@@ -549,42 +592,52 @@ function createEffectTranslation({
       return override ? [] : [add("system.attributes.init.bonus")];
     if ((match = /^proficiencyBonus(?:\.(misc|bonus))?$/.exec(stat)))
       return override && match[1] ? [] : [(override ? set : add)("system.attributes.prof")];
-    // Physical attack bonuses are ability-based, not melee/ranged. Apply at roll time.
-    const attacks = {
-      ToHitStr: [],
-      ToHitDext: [],
-      ToHitMagic: scopedSpellAttack
+    // Spell attack fields are scoped by attack kind.
+    const spellAttacks = scopedSpellAttack
         ? [...new Set(entry.filters.attackKinds)].map(
             /** Transform each entry while project changes. */ (kind) =>
               kind === "melee" ? "msak" : "rsak"
           )
-        : ["msak", "rsak"],
-    };
-    if ((match = /^(ToHitStr|ToHitDext|ToHitMagic)(?:\.(misc|bonus))?$/.exec(stat)))
+        : ["msak", "rsak"];
+    if (/^ToHitMagic(?:\.(?:misc|bonus))?$/.test(stat))
       return override
         ? []
-        : attacks[match[1]].map(
+        : spellAttacks.map(
             /** Transform each entry while project changes. */ (kind) =>
               add(`system.bonuses.${kind}.attack`)
           );
-    // Damage bonuses: spell attacks map to msak/rsak; STR/DEX damage is added at roll time.
+    // D&D5e has separate melee and ranged spell damage fields.
     if (stat === "DamageMagic.bonus")
       return override
         ? []
-        : attacks.ToHitMagic.map(
+        : spellAttacks.map(
             /** Transform each entry while project changes. */ (kind) =>
               add(`system.bonuses.${kind}.damage`)
           );
-    if (/^Damage(?:Str|Dext)\.bonus$/.test(stat)) return [];
     if (/^SaveDC(?:\.(misc|bonus))?$/.test(stat))
       return override ? [] : [add("system.bonuses.spell.dc")];
-    // These require system preparation adapters: HP differs by actor/calculation mode,
-    // and D&D5e rebuilds exhaustion from its condition before preparing consequences.
-    if (stat === "hp.max" || stat === "exhaustion") return [];
+    if (stat === "hp.max") {
+      if (override) return [set("system.attributes.hp.max")];
+      if (!globalThis.CONFIG?.DND5E?.activeEffectChangeTypes?.["dnd5e.bonus"])
+        return [add("system.attributes.hp.max")];
+      // D&D5e only reads HP bonuses for characters whose maximum comes from
+      // class advancement. Adding directly to a null maximum turns it into a fixed one.
+      const fromClasses = [{ k: "attributes.hp.max", v: null }, { k: "classes", o: "empty", v: false }];
+      return [
+        { ...add("system.attributes.hp.bonuses.overall"), conditions: JSON.stringify(fromClasses) },
+        { ...add("system.attributes.hp.max"), conditions: JSON.stringify({ o: "NAND", v: fromClasses }) },
+      ];
+    }
+    if (stat === "hp.temp") return [(override ? set : add)("system.attributes.hp.temp")];
+    if ((match = /^currency\.(pp|gp|sp|cp)$/.exec(stat)))
+      return [(override ? set : add)(`system.currency.${match[1]}`)];
+    if (stat === "xp") return [(override ? set : add)("system.details.xp.value")];
+    if (override && (match = /^spellSlots\.max\.lvl([1-9])$/.exec(stat)))
+      return [set(`system.spells.spell${match[1]}.override`)];
     return [];
   }
 
-  return { foundryFormula, foundryMode, foundryTargets, fromFoundryChange, toFoundryChanges };
+  return { foundryFormula, foundryMode, foundryTargets, fromFoundryChange, nsReferenceToFoundry, scopedSaveDC, toFoundryChanges };
 }
 
 export { createEffectTranslation };

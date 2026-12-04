@@ -1,9 +1,7 @@
 /**
- * Repair class feature grants when imported class items or levels change.
- * Debounced repairs share stable references and avoid recursively handling transfer writes.
+ * Reconcile class feature grants as part of the character import.
  */
 import { MODULE_ID } from "../core/constants.js";
-import { isDebugEnabled } from "../core/settings.js";
 import {
   normalizeNetherscrollsName,
   replaceNetherscrollsDeletionKeys,
@@ -12,10 +10,10 @@ import {
 } from "../core/utils.js";
 import { renderNetherscrollsGroupedFeatureDescription } from "../data/class-features.js";
 import { normalizeNetherscrollsFeatType } from "../data/feats.js";
+import { prepareNetherscrollsItemEffects } from "../data/item-fields.js";
 import { normalizeNetherscrollsImagePath } from "../data/images.js";
 import {
   duplicateNetherscrollsDocumentData,
-  getActorCharacterId,
   getItemNetherId,
   getNetherscrollsDocumentFlag,
   normalizeNetherscrollsReferenceValue,
@@ -24,93 +22,6 @@ import { normalizeNetherscrollsNullableNumber } from "../data/rules.js";
 import { getNetherscrollsActorItems } from "./collections.js";
 import { getNetherscrollsImportPack } from "./compendiums.js";
 import { runNetherscrollsEmbeddedDocumentBatches } from "./documents.js";
-import { netherscrollsCharacterImportLocks } from "../import/transfer-state.js";
-
-const netherscrollsClassFeatureRepairTimers = new Map();
-
-/** Handle queue class feature repair for item. */
-function queueNetherscrollsClassFeatureRepairForItem(item, { delay = 150 } = {}) {
-  if (!isNetherscrollsClassLikeActorItem(item)) return;
-  const actor = getNetherscrollsOwnedItemActor(item);
-  if (!actor) return;
-  const characterId = getActorCharacterId(actor);
-  if (characterId && netherscrollsCharacterImportLocks.has(characterId)) return;
-  queueNetherscrollsActorClassFeatureRepair(actor, { delay });
-}
-
-/** Handle queue actor class feature repair. */
-function queueNetherscrollsActorClassFeatureRepair(actor, { delay = 150 } = {}) {
-  const key = toTrimmedStringOrNull(actor?.uuid ?? actor?.id);
-  if (!key) return;
-  const existing = netherscrollsClassFeatureRepairTimers.get(key);
-  if (existing) clearTimeout(existing);
-
-  const timer = setTimeout(
-    /** Run the deferred operation while handle queue actor class feature repair. */ async () => {
-      netherscrollsClassFeatureRepairTimers.delete(key);
-      try {
-        const result = await repairNetherscrollsActorClassFeatures(actor, { notify: false });
-        if (isDebugEnabled() && result.created > 0) {
-          console.info(
-            `${MODULE_ID} | Repaired class features for ${actor?.name ?? "actor"}.`,
-            result
-          );
-        }
-      } catch (err) {
-        console.warn(
-          `${MODULE_ID} | Unable to repair class features for ${actor?.name ?? "actor"}.`,
-          err
-        );
-      }
-    },
-    delay
-  );
-  netherscrollsClassFeatureRepairTimers.set(key, timer);
-}
-
-/** Determine whether class repair update. */
-function isNetherscrollsClassRepairUpdate(changes) {
-  const paths = getNetherscrollsChangePaths(changes);
-  if (!paths.length) return true;
-  return paths.some(
-    /** Check whether any entry matches while determine whether class repair update. */
-    (path) =>
-      path === "system.levels" ||
-      path === "system.identifier" ||
-      path === "system.classIdentifier" ||
-      path.startsWith("system.advancement") ||
-      path.startsWith(`flags.${MODULE_ID}`)
-  );
-}
-
-/** Retrieve change paths. */
-function getNetherscrollsChangePaths(value, prefix = "") {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-  const paths = [];
-  for (const [key, entry] of Object.entries(value)) {
-    const path = prefix ? `${prefix}.${key}` : key;
-    paths.push(path);
-    if (entry && typeof entry === "object" && !Array.isArray(entry)) {
-      paths.push(...getNetherscrollsChangePaths(entry, path));
-    }
-  }
-  return paths;
-}
-
-/** Determine whether class like actor item. */
-function isNetherscrollsClassLikeActorItem(item) {
-  return Boolean(
-    (item?.type === "class" || item?.type === "subclass") && getNetherscrollsOwnedItemActor(item)
-  );
-}
-
-/** Retrieve owned item actor. */
-function getNetherscrollsOwnedItemActor(item) {
-  if (item?.actor?.documentName === "Actor") return item.actor;
-  if (item?.parent?.documentName === "Actor") return item.parent;
-  if (item?.parent?.actor?.documentName === "Actor") return item.parent.actor;
-  return null;
-}
 
 /** Reconcile level-dependent grants against the actor's current imported classes and selected choices. */
 async function repairNetherscrollsActorClassFeatures(actor, { notify = false } = {}) {
@@ -197,7 +108,7 @@ async function repairNetherscrollsActorClassFeatures(actor, { notify = false } =
       continue;
     }
 
-    createData.push(buildNetherscrollsActorClassFeatureData(feature, ref, uuid, featureLevel));
+    createData.push(buildNetherscrollsActorClassFeatureData(feature, ref, uuid, featureLevel, actor));
   }
 
   const created = await runNetherscrollsEmbeddedDocumentBatches(
@@ -250,7 +161,7 @@ async function reconcileNetherscrollsGroupedClassFeature(
   const featureKey = getNetherscrollsDocumentFlag(feature, "featureKey");
   let savedItem = existing;
   if (!existing) {
-    const itemData = buildNetherscrollsActorClassFeatureData(feature, ref, uuid, level);
+    const itemData = buildNetherscrollsActorClassFeatureData(feature, ref, uuid, level, actor);
     itemData.system.description.value = description;
     const [saved] = await actor.createEmbeddedDocuments("Item", [itemData], options);
     if (!saved) throw new Error(`Could not create ${feature.name} with its selected choices.`);
@@ -650,7 +561,7 @@ function findNetherscrollsActorClassFeature(actor, feature, uuid, { matchName = 
 }
 
 /** Build actor class feature data. */
-function buildNetherscrollsActorClassFeatureData(feature, ref, uuid, featureLevel) {
+function buildNetherscrollsActorClassFeatureData(feature, ref, uuid, featureLevel, actor) {
   const data = duplicateNetherscrollsDocumentData(feature);
   delete data._id;
   delete data.folder;
@@ -669,11 +580,11 @@ function buildNetherscrollsActorClassFeatureData(feature, ref, uuid, featureLeve
     grantedBySubclass: ref.subclassItem?.name ?? "",
     grantedAtClassLevel: featureLevel,
   };
+  prepareNetherscrollsItemEffects(data, actor.flags?.[MODULE_ID]?.nativeCharacter,
+    globalThis.NetherscrollsEffects.foundry.levelsOf(actor));
   return data;
 }
 
 export {
-  isNetherscrollsClassRepairUpdate,
-  queueNetherscrollsClassFeatureRepairForItem,
   repairNetherscrollsActorClassFeatures,
 };

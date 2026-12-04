@@ -15,7 +15,7 @@ function initializeNetherscrollsFeatures() {
   const { NS, definition, formula, maximum, pick, uses } = formulas;
   const { build } = activities;
   const { translateItem } = translation;
-  const { identity, initializeActor, plan, prepareActivity, prepareActor } = resources;
+  const { identity, initializeActor } = resources;
 
   NS.features = {
     pick,
@@ -25,9 +25,6 @@ function initializeNetherscrollsFeatures() {
     build,
     translateItem,
     identity,
-    plan,
-    prepareActor,
-    prepareActivity,
     initializeActor,
     definition,
   };

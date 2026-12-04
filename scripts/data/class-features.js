@@ -28,6 +28,7 @@ import {
   buildNetherscrollsItemSource,
   normalizeNetherscrollsActivities,
   normalizeNetherscrollsItemUses,
+  prepareNetherscrollsItemEffects,
 } from "./item-fields.js";
 import {
   buildNetherscrollsSyntheticSourceId,
@@ -98,7 +99,6 @@ function normalizeNetherscrollsClassFeatureData(descriptor) {
     effects: [],
   };
 
-  applyNetherscrollsImportFlags(itemData, feature, netherscrollsId);
   itemData.flags = itemData.flags ?? {};
   itemData.flags[MODULE_ID] = {
     ...(itemData.flags[MODULE_ID] ?? {}),
@@ -142,6 +142,8 @@ function normalizeNetherscrollsClassFeatureData(descriptor) {
       getNetherscrollsSourceId(descriptor.subclassSource) ?? "";
   }
 
+  applyNetherscrollsImportFlags(itemData, feature, netherscrollsId);
+  prepareNetherscrollsItemEffects(itemData);
   return itemData;
 }
 
