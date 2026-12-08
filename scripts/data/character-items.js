@@ -606,6 +606,31 @@ function copyNetherscrollsCharacterItemStatePath(target, source, path) {
   targetCursor[path[path.length - 1]] = duplicateNetherscrollsData(sourceCursor);
 }
 
+/** D&D5e has no rations currency, so the count becomes an inventory Item. */
+function buildNetherscrollsRationsItems(character = null, characterId = null) {
+  const quantity = Math.trunc(toNumber(character?.currency?.rations, 0));
+  if (quantity <= 0) return [];
+  return [
+    {
+      name: "Rations",
+      type: "consumable",
+      img: "icons/consumables/grains/breadsticks-crackers-wrapped-ration-brown.webp",
+      system: {
+        description: { value: "<p>Rations from the Netherscrolls character sheet.</p>", chat: "" },
+        type: { value: "food", subtype: "" },
+        quantity,
+      },
+      effects: [],
+      flags: {
+        [MODULE_ID]: {
+          nativeRations: true,
+          characterId: normalizeNetherscrollsReferenceValue(characterId) ?? "",
+        },
+      },
+    },
+  ];
+}
+
 /** Retrieve character background id. */
 function getNetherscrollsCharacterBackgroundId(character) {
   return normalizeNetherscrollsReferenceValue(
@@ -626,6 +651,7 @@ export {
   applyNetherscrollsCharacterPreparedSpellsToItems,
   applyNetherscrollsSpellContextClasses,
   buildNetherscrollsAdditionalResourceItems,
+  buildNetherscrollsRationsItems,
   collectNetherscrollsCharacterItemSources,
   getNetherscrollsCharacterBackgroundId,
   getNetherscrollsCharacterItemDataset,

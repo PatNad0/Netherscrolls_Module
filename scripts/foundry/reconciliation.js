@@ -37,7 +37,9 @@ function getNetherscrollsInventoryDocumentKey(item) {
       ? `library:${getItemNetherId(item)}`
       : item?.flags?.[MODULE_ID]?.nativeCharacterResource
         ? `resource:${item.flags[MODULE_ID].resourceIndex}`
-        : null;
+        : item?.flags?.[MODULE_ID]?.nativeRations
+          ? "rations"
+          : null;
 }
 
 /** A flat linked spell can retain its Foundry ID when its new entry is unambiguous. */

@@ -231,7 +231,28 @@ function stripNetherscrollsHtmlTags(value) {
     .trim();
 }
 
+/** Show a race's traits on its Item; the API sends them beside the race's own description. */
+function appendNetherscrollsRaceTraits(system, row) {
+  const description = toTrimmedStringOrNull(system.description?.value) ?? "";
+  const known = normalizeNetherscrollsHtmlSectionKey(description);
+  const traits = (Array.isArray(row?.features) ? row.features : [])
+    .filter((feature) => {
+      const text = normalizeNetherscrollsHtmlSectionKey(feature?.description);
+      return text && !known.includes(text);
+    })
+    .map(
+      (feature) =>
+        `<h3>${escapeHtml(toTrimmedStringOrNull(feature.name) ?? "Trait")}</h3>\n${feature.description}`
+    );
+  if (!traits.length) return;
+  system.description = {
+    ...(system.description ?? {}),
+    value: [description, "<h2>Traits</h2>", ...traits].filter(Boolean).join("\n"),
+  };
+}
+
 export {
+  appendNetherscrollsRaceTraits,
   extractNetherscrollsFirstHtmlHeadingTitle,
   formatNetherscrollsProgressionCell,
   getNetherscrollsBlocksText,

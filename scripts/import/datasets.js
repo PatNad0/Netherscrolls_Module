@@ -20,10 +20,13 @@ import {
   normalizeNetherscrollsClassData,
   normalizeNetherscrollsSubclassData,
 } from "../data/classes.js";
+import { appendNetherscrollsRaceTraits } from "../data/descriptions.js";
 import { normalizeNetherscrollsFeatData } from "../data/feats.js";
 import { normalizeNetherscrollsImportImagePath } from "../data/images.js";
 import { applyNetherscrollsImportFlags } from "../data/item-fields.js";
 import { normalizeNetherscrollsItemData } from "../data/items.js";
+import { applyNetherscrollsLanguageAdvancement } from "../data/languages.js";
+import { applyNetherscrollsBackgroundProficiencies } from "../data/proficiencies.js";
 import {
   buildNetherscrollsCompendiumItemUuid,
   getNetherscrollsFoundryItemPayload,
@@ -601,6 +604,8 @@ async function importNetherscrollsGenericFoundryItems(rows, typeKey) {
     source.system ??= {};
     source.effects ??= [];
     removeNetherscrollsEmptyItemGrants(source.system);
+    applyNetherscrollsLanguageAdvancement(source.system, row, typeKey);
+    if (typeKey === "backgrounds") applyNetherscrollsBackgroundProficiencies(source.system, row);
     // Races arrive without a Foundry payload (and a payload can omit its text):
     // fall back to the row's top-level HTML whenever the document has none.
     if (!toTrimmedStringOrNull(source.system.description?.value)) {
@@ -610,6 +615,7 @@ async function importNetherscrollsGenericFoundryItems(rows, typeKey) {
         source.system.description = { ...(source.system.description ?? {}), value: description };
       }
     }
+    if (typeKey === "races") appendNetherscrollsRaceTraits(source.system, row);
     applyNetherscrollsImportFlags(source, row, netherscrollsId);
     if (source.type === "subclass") {
       const classId = getNetherscrollsSubclassClassId(row, foundryItem);

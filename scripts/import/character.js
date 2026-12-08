@@ -28,6 +28,7 @@ import {
   applyNetherscrollsCharacterPreparedSpellsToItems,
   applyNetherscrollsSpellContextClasses,
   buildNetherscrollsAdditionalResourceItems,
+  buildNetherscrollsRationsItems,
   collectNetherscrollsCharacterItemSources,
   getNetherscrollsCharacterSpellcasting,
 } from "../data/character-items.js";
@@ -253,7 +254,8 @@ async function applyNetherscrollsCampaignCharacter(
   await sanitizeNetherscrollsImportResponseImages(content.items);
   await yieldNetherscrollsMainThread();
   content.items.push(
-    ...buildNetherscrollsAdditionalResourceItems(importedCharacter.character, characterId)
+    ...buildNetherscrollsAdditionalResourceItems(importedCharacter.character, characterId),
+    ...buildNetherscrollsRationsItems(importedCharacter.character, characterId)
   );
   applyNetherscrollsCharacterClassSelectionsToItems(content.items, importedCharacter.character);
   applyNetherscrollsCharacterHitDiceToClassItems(content.items, importedCharacter.character);

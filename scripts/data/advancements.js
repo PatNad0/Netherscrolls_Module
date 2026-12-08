@@ -561,6 +561,7 @@ function getNetherscrollsClassFeatureUuids(
 export {
   buildNetherscrollsClassAdvancement,
   buildNetherscrollsSubclassAdvancement,
+  buildNetherscrollsTraitAdvancement,
   getNetherscrollsClassFeatureUuids,
   normalizeNetherscrollsClassProperties,
   normalizeNetherscrollsClassSpellcasting,

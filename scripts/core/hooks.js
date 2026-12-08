@@ -6,6 +6,7 @@ import { resolveNetherscrollsGuild } from "../api/client.js";
 import { MODULE_ID, SETTINGS } from "./constants.js";
 import { registerNetherscrollsSettings } from "./registration.js";
 import { getNetherscrollsApiKey } from "./settings.js";
+import { registerNetherscrollsLanguages } from "../data/languages.js";
 import {
   applyNetherscrollsImportPackBanners,
   markNetherscrollsPackTitles,
@@ -33,6 +34,8 @@ function registerNetherscrollsHooks() {
   if (hooksRegistered) return;
   hooksRegistered = true;
   Hooks.once("init", registerNetherscrollsSettings);
+  // After every module's init, so languages another module defines are not added twice.
+  Hooks.once("setup", registerNetherscrollsLanguages);
 
   Hooks.once("ready", onNetherscrollsReady);
 

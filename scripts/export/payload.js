@@ -299,6 +299,11 @@ function buildFoundryExportPayload(actor) {
       /** Keep entries that satisfy the condition while build foundry export payload. */
       (item) =>
         item?.flags?.[MODULE_ID]?.nativeCharacterResource !== true &&
+        // Exported as the character's rations count; rations from another character are an Item.
+        !(
+          item?.flags?.[MODULE_ID]?.nativeRations === true &&
+          item.flags[MODULE_ID].characterId === characterId
+        ) &&
         !isNetherscrollsExcludedExportFeature(item)
     )
     .map(

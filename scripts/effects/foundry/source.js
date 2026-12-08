@@ -125,6 +125,17 @@ function createFoundryEffectSource({
     }
     for (const coin of ["pp", "gp", "sp", "cp"])
       if (source.currency?.[coin] != null) native.currency[coin] = source.currency[coin];
+    // Rations are an inventory Item in Foundry. Actors imported before that keep their count.
+    const rations = list(actor.items).filter(
+      (item) =>
+        item.flags?.[MODULE]?.nativeRations &&
+        item.flags[MODULE].characterId === actor.flags?.netherscrolls?.characterId
+    );
+    if (rations.length || actor.flags?.[MODULE]?.rationsImported)
+      native.currency.rations = rations.reduce(
+        (total, item) => total + number((item._source ?? item).system?.quantity),
+        0
+      );
     if (source.details?.xp?.value != null) native.xp = source.details.xp.value;
     if (source.attributes?.exhaustion != null) native.exhaustion = source.attributes.exhaustion;
     if (exhaustionBases.has(actor))

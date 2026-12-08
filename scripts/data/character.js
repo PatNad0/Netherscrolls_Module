@@ -12,6 +12,8 @@ import {
 } from "../core/utils.js";
 import { NETHERSCROLLS_SKILL_LABELS, SKILL_KEY_TO_NAME } from "./catalogs.js";
 import { normalizeNetherscrollsPersistentImagePath } from "./images.js";
+import { normalizeNetherscrollsCharacterLanguages } from "./languages.js";
+import { normalizeNetherscrollsCharacterProficiencies } from "./proficiencies.js";
 import { normalizeNetherscrollsReferenceValue } from "./references.js";
 import { mergeNetherscrollsDefaults, normalizeNetherscrollsSaveAbility } from "./rules.js";
 
@@ -152,6 +154,8 @@ function applyNetherscrollsCharacterNativeActorData(actorPayload, character = nu
     ...(actorPayload.flags[MODULE_ID] ?? {}),
     nativeCharacter,
     nativeEffectState: null,
+    // Export reads a missing rations Item as "all eaten" only when the import created one.
+    rationsImported: toNumber(character.currency?.rations, 0) > 0,
   };
 
   const characterName = toTrimmedStringOrNull(character.name);
@@ -193,6 +197,7 @@ function applyNetherscrollsCharacterNativeActorData(actorPayload, character = nu
       system.traits && typeof system.traits === "object" ? system.traits : {},
       duplicateNetherscrollsData(advanced.traits)
     );
+    normalizeNetherscrollsCharacterLanguages(system.traits);
   }
   if (advanced.movement && typeof advanced.movement === "object") {
     system.attributes.movement = mergeNetherscrollsDefaults(
@@ -264,6 +269,7 @@ function applyNetherscrollsCharacterNativeActorData(actorPayload, character = nu
       ability: tool.ability || globalThis.NetherscrollsEffects.TOOLS[key][1],
       bonuses: { check: String(getNetherscrollsCharacterManualBonus(tool)) } };
   }
+  normalizeNetherscrollsCharacterProficiencies(system);
   normalizeNetherscrollsCharacterSavingThrows(actorPayload, character);
   normalizeNetherscrollsCharacterCurrency(actorPayload, character);
   normalizeNetherscrollsCharacterSpellSlots(actorPayload, character);
