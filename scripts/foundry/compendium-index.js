@@ -23,34 +23,53 @@ function invalidateNetherscrollsCompendiumDocumentIdCache(typeKey) {
   );
 }
 
-/** Reuse the catalogue index until document count or explicit write invalidation makes it stale. */
-async function getNetherscrollsCompendiumDocumentsById(pack) {
-  if (!pack) return new Map();
+/** Load only the requested library documents, keeping them until a write invalidates the pack. */
+async function findNetherscrollsCompendiumDocuments(pack, netherscrollsIds) {
+  const found = new Map();
+  if (!pack) return found;
   const cacheKey = pack.collection ?? pack.metadata?.id ?? pack.id;
-  const indexSize = Number.isFinite(pack.index?.size) ? pack.index.size : null;
-  const cached = cacheKey ? netherscrollsCompendiumDocumentIdCache.get(cacheKey) : null;
-  if (cached && (indexSize == null || cached.indexSize === indexSize)) {
-    debugNetherscrollsCharacterImport("Reused cached Netherscrolls-id compendium index.", {
-      pack: cacheKey,
-      documentCount: cached.documentsById.size,
-    });
-    return cached.documentsById;
+  const cached = netherscrollsCompendiumDocumentIdCache.get(cacheKey) ?? new Map();
+  const missing = new Set();
+  for (const id of new Set(Array.from(netherscrollsIds, String))) {
+    const document = cached.get(id);
+    const deleted = document && pack.index?.has && !pack.index.has(document.id);
+    if (document && !deleted) found.set(id, document);
+    else missing.add(id);
   }
+  if (!missing.size) return found;
 
-  debugNetherscrollsCharacterImport("Building Netherscrolls-id compendium index.", {
-    pack: cacheKey,
-  });
-  const documents = await pack.getDocuments();
-  const documentsById = new Map();
-  for (const document of documents) {
-    const netherscrollsId = getItemNetherId(document);
-    if (netherscrollsId) documentsById.set(String(netherscrollsId), document);
+  const index = await getCompendiumDocumentsByNetherId(pack);
+  const localIds = [...missing].map((id) => index.get(id)?.id).filter(Boolean);
+  if (!localIds.length) return found;
+  const wanted = new Set(localIds);
+  for (const document of await pack.getDocuments({ _id__in: localIds })) {
+    const id = String(getItemNetherId(document) ?? "");
+    if (!missing.has(id) || !wanted.has(document.id ?? document._id)) continue;
+    found.set(id, document);
+    cached.set(id, document);
   }
-  if (cacheKey) netherscrollsCompendiumDocumentIdCache.set(cacheKey, { indexSize, documentsById });
-  console.info(
-    `${MODULE_ID} | Foundry Import | Indexed ${documentsById.size} Netherscrolls ids in ${cacheKey ?? "compendium"}.`
-  );
-  return documentsById;
+  if (cacheKey) netherscrollsCompendiumDocumentIdCache.set(cacheKey, cached);
+  return found;
+}
+
+/** Load the documents behind compendium UUIDs together; Foundry then resolves each from memory. */
+async function preloadNetherscrollsCompendiumUuids(uuids) {
+  const idsByPack = new Map();
+  for (const uuid of uuids) {
+    const match = /^Compendium\.(.+)\.Item\.([^.]+)$/i.exec(String(uuid ?? ""));
+    const pack = match ? globalThis.game?.packs?.get?.(match[1]) : null;
+    if (!pack?.getDocuments || pack.get?.(match[2])) continue;
+    if (!idsByPack.has(pack)) idsByPack.set(pack, new Set());
+    idsByPack.get(pack).add(match[2]);
+  }
+  for (const [pack, ids] of idsByPack) {
+    try {
+      await pack.getDocuments({ _id__in: [...ids] });
+    } catch (error) {
+      // Each document is still resolved, and reported, on its own.
+      console.warn(`${MODULE_ID} | Unable to preload ${pack.collection}.`, error);
+    }
+  }
 }
 
 /** Retrieve compendium documents by nether id. */
@@ -78,7 +97,8 @@ async function getCompendiumDocumentsByNetherId(pack) {
 
 export {
   getCompendiumDocumentsByNetherId,
-  getNetherscrollsCompendiumDocumentsById,
+  findNetherscrollsCompendiumDocuments,
   invalidateNetherscrollsCompendiumDocumentIdCache,
   netherscrollsCompendiumDocumentIdCache,
+  preloadNetherscrollsCompendiumUuids,
 };

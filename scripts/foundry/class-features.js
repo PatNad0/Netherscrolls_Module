@@ -20,6 +20,10 @@ import {
 } from "../data/references.js";
 import { normalizeNetherscrollsNullableNumber } from "../data/rules.js";
 import { getNetherscrollsActorItems } from "./collections.js";
+import {
+  findNetherscrollsCompendiumDocuments,
+  preloadNetherscrollsCompendiumUuids,
+} from "./compendium-index.js";
 import { getNetherscrollsImportPack } from "./compendiums.js";
 import { runNetherscrollsEmbeddedDocumentBatches } from "./documents.js";
 
@@ -37,12 +41,12 @@ async function repairNetherscrollsActorClassFeatures(actor, { notify = false } =
 
   const refs = await getNetherscrollsActorClassFeatureRefs(actor);
   if (!refs.length) return result;
+  await preloadNetherscrollsCompendiumUuids(refs.map((ref) => ref.uuid));
 
   const createData = [];
   const considered = new Set();
   const foldedChoices = new Set();
   const nativeCharacter = getNetherscrollsDocumentFlag(actor, "nativeCharacter");
-  let choiceDocuments;
   for (const ref of refs) {
     const uuid = toTrimmedStringOrNull(ref.uuid);
     if (!uuid || considered.has(uuid)) continue;
@@ -66,19 +70,12 @@ async function repairNetherscrollsActorClassFeatures(actor, { notify = false } =
 
     const automaticChoices = getNetherscrollsDocumentFlag(feature, "autoGrantChoices") ?? [];
     if (automaticChoices.length) {
-      if (!choiceDocuments) {
-        const pack = await getNetherscrollsImportPack("classFeatures");
-        choiceDocuments = new Map(
-          (await pack.getDocuments()).map(
-            /** Transform each entry while repair actor class features. */ (document) => [
-              getItemNetherId(document),
-              document,
-            ]
-          )
-        );
-      }
+      const choiceDocuments = await findNetherscrollsCompendiumDocuments(
+        await getNetherscrollsImportPack("classFeatures"),
+        automaticChoices
+      );
       for (const id of automaticChoices) {
-        const choice = choiceDocuments.get(id);
+        const choice = choiceDocuments.get(String(id));
         if (choice?.uuid) refs.push({ ...ref, uuid: choice.uuid, selected: true });
         else result.missingSources += 1;
       }
@@ -204,6 +201,16 @@ async function reconcileNetherscrollsGroupedClassFeature(
         [replaceNetherscrollsDeletionKeys({
           _id: owner.id,
           system: { advancement: retiredAdvancement },
+          flags: {
+            [MODULE_ID]: {
+              retiredChoices: [
+                ...new Set([
+                  ...(getNetherscrollsDocumentFlag(owner, "retiredChoices") ?? []),
+                  featureKey,
+                ]),
+              ],
+            },
+          },
         }, { update: true })],
         options
       );
@@ -580,6 +587,7 @@ function buildNetherscrollsActorClassFeatureData(feature, ref, uuid, featureLeve
     grantedBySubclass: ref.subclassItem?.name ?? "",
     grantedAtClassLevel: featureLevel,
   };
+  delete data.flags[MODULE_ID].importStamp;
   prepareNetherscrollsItemEffects(data, actor.flags?.[MODULE_ID]?.nativeCharacter,
     globalThis.NetherscrollsEffects.foundry.levelsOf(actor));
   return data;

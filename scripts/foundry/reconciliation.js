@@ -8,7 +8,6 @@ import {
   duplicateNetherscrollsData,
   reportNetherscrollsTransferItemError,
   toTrimmedStringOrNull,
-  yieldNetherscrollsMainThread,
 } from "../core/utils.js";
 import { getNetherscrollsCharacterBackgroundId } from "../data/character-items.js";
 import {
@@ -21,6 +20,7 @@ import { getNetherscrollsActorEffects, getNetherscrollsActorItems } from "./coll
 import {
   replaceNetherscrollsOwnedItemActivities,
   runNetherscrollsEmbeddedDocumentBatches,
+  writeNetherscrollsEmbeddedRows,
 } from "./documents.js";
 import {
   haveSameNetherscrollsEmbeddedEffects,
@@ -40,6 +40,17 @@ function getNetherscrollsInventoryDocumentKey(item) {
         : item?.flags?.[MODULE_ID]?.nativeRations
           ? "rations"
           : null;
+}
+
+/** Keep choice prompts removed that the class-feature step already folded into their feature. */
+function omitNetherscrollsRetiredChoices(data, previous) {
+  const retired = new Set(previous.flags?.[MODULE_ID]?.retiredChoices ?? []);
+  const advancement = data.system?.advancement;
+  if (!retired.size || !advancement || Array.isArray(advancement)) return;
+  for (const [id, entry] of Object.entries(advancement)) {
+    if (entry?.type === "ItemChoice" && retired.has(entry.flags?.[MODULE_ID]?.featureKey))
+      delete advancement[id];
+  }
 }
 
 /** A flat linked spell can retain its Foundry ID when its new entry is unambiguous. */
@@ -119,9 +130,58 @@ async function reconcileNetherscrollsCharacterItemsSafely(
     embeddedIds: {},
     failed: 0,
   };
+  let planned = [];
+  const plannedKeys = new Set();
+  const options = { render: false, netherscrollsTransfer: true };
+  const finish = async ({ key, netherscrollsId, previous, data, method, effects }, outcome) => {
+    let { saved } = outcome;
+    if (outcome.error) throw outcome.error;
+    if (method === "updateEmbeddedDocuments") {
+      // Foundry returns no document for an unchanged update.
+      if (!saved && getNetherscrollsInventoryDocumentKey(previous) !== key)
+        throw new Error("Foundry did not update the Item identity");
+      saved ??= previous;
+      result.updated++;
+      if (effects) await reconcileNetherscrollsItemEffectsSafely(previous, effects);
+    } else {
+      if (!saved) throw new Error("Foundry did not create the Item");
+      result.created++;
+      if (previous) await actor.deleteEmbeddedDocuments("Item", [previous.id], options);
+    }
+    if (netherscrollsId) result.embeddedIds[netherscrollsId] = saved.id;
+    if (key) byKey.set(key, saved);
+    if (key && data.type === "spell") reconciledKeys.add(key);
+  };
+  // Write everything planned so far together, then complete each Item on its own.
+  const writePlanned = async () => {
+    const entries = planned;
+    planned = [];
+    plannedKeys.clear();
+    for (const method of ["updateEmbeddedDocuments", "createEmbeddedDocuments"]) {
+      const group = entries.filter((entry) => entry.method === method);
+      if (!group.length) continue;
+      const outcomes = await writeNetherscrollsEmbeddedRows(
+        actor,
+        method,
+        "Item",
+        group.map((entry) => entry.data),
+        options
+      );
+      for (const [position, entry] of group.entries()) {
+        try {
+          await finish(entry, outcomes[position]);
+        } catch (error) {
+          result.failed++;
+          reportNetherscrollsTransferItemError(entry.data.name ?? "Item", error);
+        }
+      }
+    }
+  };
   for (const row of rows) {
     const data = duplicateNetherscrollsData(row);
     const key = getNetherscrollsInventoryDocumentKey(data);
+    // A second row for the same Item has to find the first one saved.
+    if (key && plannedKeys.has(key)) await writePlanned();
     const netherscrollsId = getItemNetherId(data);
     const legacyKey = `library:${netherscrollsId}`;
     const flatSpell =
@@ -153,52 +213,37 @@ async function reconcileNetherscrollsCharacterItemsSafely(
       importedCharacterItem: true,
       characterId,
     };
-    try {
-      let saved;
-      if (previous && previous.type === data.type) {
-        data._id = previous.id;
-        // Reconcile effects by embedded id, never discard the Item before saving its replacement.
-        const effects = data.effects;
-        const reconcileEffects =
-          !haveSameNetherscrollsEmbeddedEffects(previous, data) &&
-          typeof previous.createEmbeddedDocuments === "function";
-        if (reconcileEffects || haveSameNetherscrollsEmbeddedEffects(previous, data))
-          delete data.effects;
-        [saved] = await actor.updateEmbeddedDocuments(
-          "Item",
-          [replaceNetherscrollsOwnedItemActivities(data, previous)],
-          { render: false, netherscrollsTransfer: true }
-        );
-        // Foundry can return no documents for an unchanged update.
-        if (!saved && getNetherscrollsInventoryDocumentKey(previous) !== key)
-          throw new Error("Foundry did not update the Item identity");
-        saved ??= previous;
-        result.updated++;
-        if (reconcileEffects)
-          await reconcileNetherscrollsItemEffectsSafely(previous, effects ?? []);
-      } else {
-        delete data._id;
-        [saved] = await actor.createEmbeddedDocuments("Item", [data], {
-          render: false,
-          netherscrollsTransfer: true,
-        });
-        if (!saved) throw new Error("Foundry did not create the Item");
-        result.created++;
-        if (previous)
-          await actor.deleteEmbeddedDocuments("Item", [previous.id], {
-            render: false,
-            netherscrollsTransfer: true,
-          });
-      }
-      if (netherscrollsId) result.embeddedIds[netherscrollsId] = saved.id;
-      if (key) byKey.set(key, saved);
-      if (key && data.type === "spell") reconciledKeys.add(key);
-    } catch (error) {
-      result.failed++;
-      reportNetherscrollsTransferItemError(data.name ?? "Item", error);
+    if (previous?.type === data.type) {
+      data._id = previous.id;
+      omitNetherscrollsRetiredChoices(data, previous);
+      // Reconcile effects by embedded id, never discard the Item before saving its replacement.
+      const effects = data.effects;
+      const sameEffects = haveSameNetherscrollsEmbeddedEffects(previous, data);
+      const reconcileEffects =
+        !sameEffects && typeof previous.createEmbeddedDocuments === "function";
+      if (reconcileEffects || sameEffects) delete data.effects;
+      planned.push({
+        key,
+        netherscrollsId,
+        previous,
+        data: replaceNetherscrollsOwnedItemActivities(data, previous),
+        method: "updateEmbeddedDocuments",
+        effects: reconcileEffects ? (effects ?? []) : null,
+      });
+    } else {
+      delete data._id;
+      planned.push({
+        key,
+        netherscrollsId,
+        previous,
+        data,
+        method: "createEmbeddedDocuments",
+        effects: null,
+      });
     }
-    await yieldNetherscrollsMainThread();
+    if (key) plannedKeys.add(key);
   }
+  await writePlanned();
   // Retire stale imported items and extra managed copies of successfully saved spells.
   for (const item of existing) {
     const key = getNetherscrollsInventoryDocumentKey(item);

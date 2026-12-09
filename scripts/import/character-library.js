@@ -13,6 +13,7 @@ import {
 } from "../core/constants.js";
 import { debugNetherscrollsCharacterImport, getNetherscrollsApiKey } from "../core/settings.js";
 import {
+  buildNetherscrollsStableId,
   duplicateNetherscrollsData,
   escapeHtml,
   reportNetherscrollsTransferItemError,
@@ -23,15 +24,24 @@ import {
   getNetherscrollsCharacterSourceId,
   prepareNetherscrollsCharacterActorItemData,
 } from "../data/character-items.js";
-import { isNetherscrollsUnresolvedImageKey } from "../data/images.js";
+import {
+  getNetherscrollsClassFeatureItemDescriptors,
+  getNetherscrollsSubclasses,
+} from "../data/class-features.js";
+import {
+  isNetherscrollsUnresolvedImageKey,
+  sanitizeNetherscrollsImportResponseImages,
+} from "../data/images.js";
 import {
   getNetherscrollsFoundryItemPayload,
   getNetherscrollsResponseDataset,
   getNetherscrollsSourceId,
+  isNetherscrollsDeleted,
   normalizeNetherscrollsReferenceValue,
 } from "../data/references.js";
 import {
-  getNetherscrollsCompendiumDocumentsById,
+  findNetherscrollsCompendiumDocuments,
+  getCompendiumDocumentsByNetherId,
   invalidateNetherscrollsCompendiumDocumentIdCache,
 } from "../foundry/compendium-index.js";
 import { getNetherscrollsImportPack } from "../foundry/compendiums.js";
@@ -40,13 +50,13 @@ import { applyNetherscrollsImportResponse } from "./library.js";
 /** Finish resolving the character's library dependencies before constructing owned item data. */
 async function resolveNetherscrollsCharacterItemSources(
   sources,
-  { onProgress = null, guildId = undefined } = {}
+  { onProgress = null, guildId = undefined, force = false } = {}
 ) {
   const items = [];
   const failures = [];
   let fetched = 0;
   try {
-    fetched = await importMissingNetherscrollsCharacterDocuments(sources, { guildId });
+    fetched = await importMissingNetherscrollsCharacterDocuments(sources, { guildId, force });
   } catch (error) {
     if ([401, 403].includes(error?.status) || error?.netherscrollsWriteFailure) throw error;
     reportNetherscrollsTransferItemError("Library lookup", error);
@@ -66,6 +76,9 @@ async function resolveNetherscrollsCharacterItemSources(
       ) => descriptor.dataset !== "classFeatures"
     ),
   ];
+  await preloadNetherscrollsCharacterDocuments(
+    sources.map(({ dataset, netherscrollsId }) => ({ dataset, id: netherscrollsId }))
+  );
   for (const [index, descriptor] of orderedSources.entries()) {
     onProgress?.(index + 1, sources.length);
     try {
@@ -218,7 +231,10 @@ async function fetchNetherscrollsCharacterSelection(selection, { guildId = undef
 }
 
 /** Import missing character documents. */
-async function importMissingNetherscrollsCharacterDocuments(sources, { guildId = undefined } = {}) {
+async function importMissingNetherscrollsCharacterDocuments(
+  sources,
+  { guildId = undefined, force = false } = {}
+) {
   const guildScope = getNetherscrollsRequestGuildId(guildId);
   const supportedDatasets = new Set([
     "items",
@@ -258,10 +274,13 @@ async function importMissingNetherscrollsCharacterDocuments(sources, { guildId =
     }
   }
   const unique = [];
+  const isRecent = ({ dataset, id }) =>
+    !force && netherscrollsCharacterSelectionRefreshes.has(`${guildScope}:${dataset}:${id}`);
+  await preloadNetherscrollsCharacterDocuments(candidates.filter(isRecent));
   for (const entry of candidates) {
     const cacheKey = `${guildScope}:${entry.dataset}:${entry.id}`;
     const refreshedAt = netherscrollsCharacterSelectionRefreshes.get(cacheKey) ?? 0;
-    if (now - refreshedAt >= NETHERSCROLLS_CHARACTER_SELECTION_CACHE_TTL_MS) {
+    if (force || now - refreshedAt >= NETHERSCROLLS_CHARACTER_SELECTION_CACHE_TTL_MS) {
       unique.push(entry);
       continue;
     }
@@ -272,8 +291,11 @@ async function importMissingNetherscrollsCharacterDocuments(sources, { guildId =
     }
   }
   if (!unique.length) return 0;
+  // A changed class also rewrites its subclasses, so it goes first and they are checked after it.
+  unique.sort((a, b) => Number(b.dataset === "classes") - Number(a.dataset === "classes"));
 
   let importedCount = 0;
+  let written = 0;
   for (let offset = 0; offset < unique.length; offset += 100) {
     const chunk = unique.slice(offset, offset + 100);
     const selection = {};
@@ -282,20 +304,11 @@ async function importMissingNetherscrollsCharacterDocuments(sources, { guildId =
       selection[dataset].push(id);
     }
     const response = await fetchNetherscrollsCharacterSelection(selection, { guildId: guildScope });
-    // Apply records independently; a bad record must not remove a working cached definition.
     for (const dataset of Object.keys(selection)) {
-      for (const row of getNetherscrollsResponseDataset(response, dataset) ?? []) {
-        try {
-          await applyNetherscrollsImportResponse({ data: { [dataset]: [row] } }, null, [dataset]);
-        } catch (error) {
-          reportNetherscrollsTransferItemError(
-            row.name ?? getNetherscrollsSourceId(row) ?? dataset,
-            error
-          );
-          if (error?.netherscrollsWriteFailure) throw error;
-        }
-      }
+      const rows = getNetherscrollsResponseDataset(response, dataset) ?? [];
+      written += await importNetherscrollsChangedRows(dataset, rows, { force });
     }
+    await preloadNetherscrollsCharacterDocuments(chunk);
     for (const entry of chunk) {
       const document = await findNetherscrollsCompendiumDocumentById(entry.dataset, entry.id);
       const cacheKey = `${guildScope}:${entry.dataset}:${entry.id}`;
@@ -315,38 +328,143 @@ async function importMissingNetherscrollsCharacterDocuments(sources, { guildId =
         0
       );
   }
+  console.info(
+    `${MODULE_ID} | Foundry Import | Library content: ${written} changed, ${importedCount - written} already up to date.`
+  );
   return importedCount;
 }
 
-/** Clear character library documents. */
-async function clearNetherscrollsCharacterLibraryDocuments(entries) {
-  const idsByDataset = new Map();
-  for (const entry of entries) {
-    const dataset = toTrimmedStringOrNull(entry?.dataset);
-    const id = normalizeNetherscrollsReferenceValue(entry?.id);
-    if (!dataset || !id) continue;
-    const ids = idsByDataset.get(dataset) ?? new Set();
-    ids.add(id);
-    idsByDataset.set(dataset, ids);
+/**
+ * Identify what a library document was converted from. The module, system, and Foundry versions are
+ * part of it, so a converter fix in a new release also reaches rows that did not change.
+ */
+function buildNetherscrollsImportStamp(row) {
+  const content = JSON.stringify(row);
+  return [
+    game.modules?.get?.(MODULE_ID)?.version,
+    game.system?.version,
+    game.release?.generation,
+    content.length,
+    buildNetherscrollsStableId(content),
+  ].join("|");
+}
+
+/** A class is complete only while its features and subclasses are still in their compendiums. */
+async function hasNetherscrollsCompleteClass(row) {
+  for (const [typeKey, ids] of [
+    [
+      "classFeatures",
+      getNetherscrollsClassFeatureItemDescriptors([row])
+        .filter((descriptor) => !descriptor.deleted)
+        .map((descriptor) => descriptor.netherscrollsId),
+    ],
+    [
+      "subclasses",
+      getNetherscrollsSubclasses(row)
+        .filter((subclass) => !isNetherscrollsDeleted(subclass))
+        .map(getNetherscrollsSourceId),
+    ],
+  ]) {
+    const index = await getCompendiumDocumentsByNetherId(await getNetherscrollsImportPack(typeKey));
+    if (ids.some((id) => id && !index.has(String(id)))) return false;
+  }
+  return true;
+}
+
+/** Write only the rows whose library document is missing, outdated, or incomplete. */
+async function importNetherscrollsChangedRows(dataset, rows, { force = false } = {}) {
+  await preloadNetherscrollsCharacterDocuments(
+    rows.map((row) => ({ dataset, id: getNetherscrollsSourceId(row) }))
+  );
+  const changed = [];
+  const stamps = new Map();
+  for (const row of rows) {
+    const id = normalizeNetherscrollsReferenceValue(getNetherscrollsSourceId(row));
+    const stamp = buildNetherscrollsImportStamp(row);
+    if (!force && id && !isNetherscrollsDeleted(row)) {
+      const document = await findNetherscrollsCompendiumDocumentById(dataset, id);
+      if (
+        document?.flags?.[MODULE_ID]?.importStamp === stamp &&
+        !isNetherscrollsUnresolvedImageKey(document.img) &&
+        (dataset !== "classes" || (await hasNetherscrollsCompleteClass(row)))
+      )
+        continue;
+    }
+    changed.push(row);
+    if (id && !isNetherscrollsDeleted(row)) stamps.set(id, stamp);
+  }
+  if (!changed.length) return 0;
+
+  // A row whose image is unavailable now is checked again next time.
+  await sanitizeNetherscrollsImportResponseImages(changed);
+  for (const row of changed) {
+    const id = normalizeNetherscrollsReferenceValue(getNetherscrollsSourceId(row));
+    if (stamps.has(id) && buildNetherscrollsImportStamp(row) !== stamps.get(id)) stamps.delete(id);
   }
 
-  const ItemClass = Item?.implementation ?? Item;
-  if (typeof ItemClass?.deleteDocuments !== "function") return;
-  for (const [dataset, netherscrollsIds] of idsByDataset) {
-    const pack = await getNetherscrollsImportPack(dataset);
-    if (!pack) continue;
-    const documentsById = await getNetherscrollsCompendiumDocumentsById(pack);
-    const documentIds = Array.from(netherscrollsIds)
-      .map(
-        /** Transform each entry while clear character library documents. */ (id) =>
-          documentsById.get(String(id))?.id
-      )
-      .filter(Boolean);
-    if (documentIds.length) {
-      await ItemClass.deleteDocuments(documentIds, { pack: pack.collection, render: false });
+  const apply = async (group) => {
+    const ids = group.map((row) =>
+      normalizeNetherscrollsReferenceValue(getNetherscrollsSourceId(row))
+    );
+    try {
+      await applyNetherscrollsImportResponse({ data: { [dataset]: group } }, null, [dataset]);
+    } catch (error) {
+      if (error?.netherscrollsWriteFailure) {
+        reportNetherscrollsTransferItemError(group.length === 1 ? group[0].name : dataset, error);
+        throw error;
+      }
+      // Apply records independently; a bad record must not remove a working cached definition.
+      if (group.length > 1) {
+        for (const row of group) await apply([row]);
+        return;
+      }
+      for (const id of ids) stamps.delete(id);
+      reportNetherscrollsTransferItemError(group[0].name ?? ids[0] ?? dataset, error);
     }
-    invalidateNetherscrollsCompendiumDocumentIdCache(dataset);
+  };
+  await apply(changed);
+  await saveNetherscrollsImportStamps(dataset, stamps);
+  return changed.length;
+}
+
+/** Record the stamps last, so an interrupted import is never taken for a complete one. */
+async function saveNetherscrollsImportStamps(dataset, stamps) {
+  const pack = await getNetherscrollsImportPack(dataset);
+  const ItemClass = globalThis.Item?.implementation ?? globalThis.Item;
+  if (!pack || !stamps.size || typeof ItemClass?.updateDocuments !== "function") return;
+  try {
+    const documents = await findNetherscrollsCompendiumDocuments(pack, stamps.keys());
+    const updates = [...stamps]
+      // Every library write clears the stamp. One still there means Foundry rejected that write.
+      .filter(([id]) => documents.get(id)?.flags?.[MODULE_ID]?.importStamp === "")
+      .map(([id, importStamp]) => ({
+        _id: documents.get(id).id,
+        flags: { [MODULE_ID]: { importStamp } },
+      }));
+    if (updates.length)
+      await ItemClass.updateDocuments(updates, {
+        pack: pack.collection,
+        render: false,
+        netherscrollsTransfer: true,
+      });
+  } catch (error) {
+    // The content is saved; without its stamp it is only written again next time.
+    console.warn(`${MODULE_ID} | Unable to mark imported ${dataset} as up to date.`, error);
   }
+  invalidateNetherscrollsCompendiumDocumentIdCache(dataset);
+}
+
+/** Load the library documents of several references with one request per compendium. */
+async function preloadNetherscrollsCharacterDocuments(entries) {
+  const idsByDataset = new Map();
+  for (const { dataset, id } of entries) {
+    const netherscrollsId = normalizeNetherscrollsReferenceValue(id);
+    if (!dataset || !netherscrollsId) continue;
+    if (!idsByDataset.has(dataset)) idsByDataset.set(dataset, new Set());
+    idsByDataset.get(dataset).add(netherscrollsId);
+  }
+  for (const [dataset, ids] of idsByDataset)
+    await findNetherscrollsCompendiumDocuments(await getNetherscrollsImportPack(dataset), ids);
 }
 
 /** Determine whether stale character library document. */
@@ -377,7 +495,7 @@ async function findNetherscrollsCompendiumDocumentById(dataset, netherscrollsId)
     );
     return null;
   }
-  const documentsById = await getNetherscrollsCompendiumDocumentsById(pack);
+  const documentsById = await findNetherscrollsCompendiumDocuments(pack, [netherscrollsId]);
   const document = documentsById.get(String(netherscrollsId)) ?? null;
   debugNetherscrollsCharacterImport(
     "Looked up imported compendium content by Netherscrolls flag.",
@@ -385,7 +503,6 @@ async function findNetherscrollsCompendiumDocumentById(dataset, netherscrollsId)
       dataset,
       netherscrollsId,
       pack: pack.collection,
-      documentCount: documentsById.size,
       matched: Boolean(document),
     }
   );

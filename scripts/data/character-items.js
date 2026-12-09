@@ -322,6 +322,7 @@ function prepareNetherscrollsCharacterActorItemData(
   data.flags[MODULE_ID] = {
     ...(data.flags[MODULE_ID] ?? {}),
   };
+  delete data.flags[MODULE_ID].importStamp;
   if (source?.lastRev) data.flags[MODULE_ID].lastRev = source.lastRev;
   if (dataset === "items") {
     data.system ??= {};

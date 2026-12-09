@@ -150,6 +150,12 @@ async function runNetherscrollsCompendiumDocumentBatches(
     const existing = getPackIndexEntries(index);
     const identity = /** Handle identity. */ (row) =>
       getItemNetherId(row) ?? row?.flags?.[MODULE_ID]?.netherscrollsId;
+    // This write may come from another converter (a class also writes its subclasses), so the next
+    // character import has to check the document again.
+    const clearStamp = (row) => ({
+      ...(row.flags ?? {}),
+      [MODULE_ID]: { ...(row.flags?.[MODULE_ID] ?? {}), importStamp: "" },
+    });
     const updates = new Map();
     const creates = new Map();
     for (const row of rows) {
@@ -184,6 +190,7 @@ async function runNetherscrollsCompendiumDocumentBatches(
             ...row,
             _id: localId,
             img: image,
+            flags: clearStamp(row),
           });
           const ForcedReplacement = globalThis.foundry?.data?.operators?.ForcedReplacement;
           if (entry.type && row.type && entry.type !== row.type && ForcedReplacement) {
@@ -201,6 +208,7 @@ async function runNetherscrollsCompendiumDocumentBatches(
         creates.set(key, {
           ...row,
           img: normalizeNetherscrollsImportImagePath(row.img, previous?.img),
+          flags: clearStamp(row),
         });
       }
     }
@@ -227,6 +235,62 @@ async function runNetherscrollsCompendiumDocumentBatches(
   return results;
 }
 
+/**
+ * Write embedded rows in groups and answer each row with its saved document or its error.
+ * A failed group is retried row by row, so one bad row cannot block the others. New documents get
+ * their ID here: a row the failed group did save is recognized instead of being created twice.
+ */
+async function writeNetherscrollsEmbeddedRows(
+  parent,
+  method,
+  documentType,
+  rows,
+  options = {},
+  batchSize = 25
+) {
+  const creating = method === "createEmbeddedDocuments";
+  const deleting = method === "deleteEmbeddedDocuments";
+  const writeOptions = creating ? { ...options, keepId: true } : options;
+  const pending = creating
+    ? rows.map((row) => ({
+        ...row,
+        // Copies of one library document share its ID, so it is kept only on request.
+        _id: (options.keepId && row._id) || globalThis.foundry.utils.randomID(),
+      }))
+    : rows;
+  const write = async (chunk) => {
+    try {
+      const saved = Array.from((await parent[method](documentType, chunk, writeOptions)) ?? []);
+      if (deleting) return chunk.map(() => ({}));
+      // Foundry leaves out rows it rejected or did not need to change.
+      return chunk.map((row, position) => ({
+        saved:
+          saved.length === chunk.length
+            ? saved[position]
+            : saved.find((document) => (document.id ?? document._id) === row._id),
+      }));
+    } catch (error) {
+      if (chunk.length === 1) return [{ error }];
+      const outcomes = [];
+      const collection = documentType === "Item" ? parent.items : parent.effects;
+      for (const row of chunk) {
+        const id = deleting ? row : row._id;
+        const present = collection?.get?.(id);
+        if (creating && present) outcomes.push({ saved: present });
+        else if (deleting && collection?.get && !present) outcomes.push({});
+        else outcomes.push(...(await write([row])));
+      }
+      return outcomes;
+    }
+  };
+  const outcomes = [];
+  for (let offset = 0; offset < pending.length; offset += batchSize) {
+    outcomes.push(...(await write(pending.slice(offset, offset + batchSize))));
+    await yieldNetherscrollsMainThread();
+  }
+  return outcomes;
+}
+
 /** Bound document work and preserve per-item error reporting during character transfers. */
 async function runNetherscrollsEmbeddedDocumentBatches(
   actor,
@@ -245,15 +309,19 @@ async function runNetherscrollsEmbeddedDocumentBatches(
   const results = [];
   if (!rows.length || typeof actor?.[method] !== "function") return results;
   if (options.netherscrollsTransfer) {
-    for (const row of rows) {
-      try {
-        const saved = await actor[method](documentType, [row], writeOptions);
-        if (Array.isArray(saved)) results.push(...saved);
-      } catch (error) {
-        reportNetherscrollsTransferItemError(row?.name ?? documentType, error);
-        if (stopOnError) throw error;
-      }
-      await yieldNetherscrollsMainThread();
+    const outcomes = await writeNetherscrollsEmbeddedRows(
+      actor,
+      method,
+      documentType,
+      rows,
+      writeOptions,
+      batchSize
+    );
+    for (const [position, { saved, error }] of outcomes.entries()) {
+      if (saved) results.push(saved);
+      if (!error) continue;
+      reportNetherscrollsTransferItemError(rows[position]?.name ?? documentType, error);
+      if (stopOnError) throw error;
     }
     return results;
   }
@@ -287,4 +355,5 @@ export {
   runNetherscrollsCompendiumDocumentBatches,
   runNetherscrollsEmbeddedDocumentBatches,
   scheduleNetherscrollsActorSheetRender,
+  writeNetherscrollsEmbeddedRows,
 };

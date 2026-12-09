@@ -147,6 +147,29 @@ async function importNetherscrollsCampaignCharacter(
   }
 }
 
+/** Time each progress stage, so a slow import shows where it spent its time. */
+function createNetherscrollsStageTimer(report) {
+  const started = Date.now();
+  const durations = new Map();
+  let stage = "starting";
+  let since = started;
+  return {
+    onProgress: (message) => {
+      const now = Date.now();
+      durations.set(stage, (durations.get(stage) ?? 0) + now - since);
+      since = now;
+      // Counters such as "(3/40)" and "25 items" belong to one stage.
+      stage = String(message).replace(/\s*\(?\d+(\/\d+\))?/g, "").replace(/\.+$/, "");
+      report?.(message);
+    },
+    summary: () =>
+      `${((Date.now() - started) / 1000).toFixed(1)} s in total (${[...durations]
+        .filter(([, duration]) => duration >= 50)
+        .map(([name, duration]) => `${name}: ${(duration / 1000).toFixed(1)} s`)
+        .join("; ")}).`,
+  };
+}
+
 /** Apply actor data, owned items, effects, and links as one workflow before acknowledging a successful import. */
 async function applyNetherscrollsCampaignCharacter(
   importedCharacter,
@@ -154,6 +177,8 @@ async function applyNetherscrollsCampaignCharacter(
   { onProgress = null, createDuplicate = false } = {}
 ) {
   const characterId = normalizeNetherscrollsReferenceValue(importedCharacter?.id);
+  const timer = createNetherscrollsStageTimer(onProgress);
+  onProgress = timer.onProgress;
   if (!importedCharacter?.character || typeof importedCharacter.character !== "object") {
     throw new Error("The Foundry Import response has no native character payload.");
   }
@@ -248,6 +273,8 @@ async function applyNetherscrollsCampaignCharacter(
   onProgress?.("resolving items, spells, and features...");
   const content = await resolveNetherscrollsCharacterItemSources(itemSources, {
     guildId,
+    // A duplicate is the way out of a wrong import, so it trusts nothing already in Foundry.
+    force: createDuplicate,
     onProgress: /** Handle progress. */ (completed, total) =>
       onProgress?.(`looking up imported library content (${completed}/${total})...`),
   });
@@ -445,6 +472,7 @@ async function applyNetherscrollsCampaignCharacter(
   }
   reportNetherscrollsCompanionImport(actorPayload.name, companions);
   onProgress?.("complete.");
+  console.info(`${MODULE_ID} | Foundry Import | ${actorPayload.name}: ${timer.summary()}`);
 
   return {
     actor,
