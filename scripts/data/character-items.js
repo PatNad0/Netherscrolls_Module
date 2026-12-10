@@ -478,6 +478,30 @@ function applyNetherscrollsCharacterPreparedSpellsToItems(items, character = nul
   }
 }
 
+/**
+ * Give caster class items the casting ability their spells resolve to. Class records carry no
+ * ability, so the sheet header would fall back to +0 while each spell uses its own.
+ */
+function applyNetherscrollsCharacterSpellcastingAbilityToClassItems(items, character = null) {
+  const fallback = normalizeNetherscrollsSaveAbility(character?.advanced?.spellcastingAbility);
+  for (const item of items) {
+    if (item?.type !== "class") continue;
+    const spellcasting = item.system?.spellcasting;
+    if (!spellcasting || (spellcasting.progression ?? "none") === "none" || spellcasting.ability)
+      continue;
+    const classId = getItemNetherId(item);
+    const fromSpells = items.find(
+      (spell) =>
+        spell?.type === "spell" &&
+        spell.system?.ability &&
+        classId &&
+        String(spell.flags?.netherscrolls?.classId ?? "") === String(classId)
+    )?.system?.ability;
+    const ability = fromSpells || fallback;
+    if (ability) spellcasting.ability = ability;
+  }
+}
+
 /** Apply character hit dice to class items. */
 function applyNetherscrollsCharacterHitDiceToClassItems(items, character = null) {
   const hitDice = character?.hitDice;
@@ -648,6 +672,7 @@ function getNetherscrollsCharacterBackgroundId(character) {
 
 export {
   applyNetherscrollsCharacterClassSelectionsToItems,
+  applyNetherscrollsCharacterSpellcastingAbilityToClassItems,
   applyNetherscrollsCharacterHitDiceToClassItems,
   applyNetherscrollsCharacterPreparedSpellsToItems,
   applyNetherscrollsSpellContextClasses,

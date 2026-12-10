@@ -25,6 +25,7 @@ import {
 import {
   applyNetherscrollsCharacterClassSelectionsToItems,
   applyNetherscrollsCharacterHitDiceToClassItems,
+  applyNetherscrollsCharacterSpellcastingAbilityToClassItems,
   applyNetherscrollsCharacterPreparedSpellsToItems,
   applyNetherscrollsSpellContextClasses,
   buildNetherscrollsAdditionalResourceItems,
@@ -286,6 +287,7 @@ async function applyNetherscrollsCampaignCharacter(
   );
   applyNetherscrollsCharacterClassSelectionsToItems(content.items, importedCharacter.character);
   applyNetherscrollsCharacterHitDiceToClassItems(content.items, importedCharacter.character);
+  applyNetherscrollsCharacterSpellcastingAbilityToClassItems(content.items, importedCharacter.character);
   applyNetherscrollsCharacterPreparedSpellsToItems(content.items, importedCharacter.character);
   applyNetherscrollsSpellContextClasses(content.items);
   for (const item of content.items) {
