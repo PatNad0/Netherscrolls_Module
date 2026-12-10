@@ -69,6 +69,21 @@ function createNativeFeatureResources({ MODULE, NS, build, clone, definition, li
           pools.set(key, group);
         }
       }
+    // A feature with its own uses becomes its item's provider when it is the item's only usage
+    // feature, so the sheet shows editable uses (as for pooled features like Flash of Genius).
+    const usageRows = new Map();
+    for (const row of rows) {
+      if (!row.feature.usage) continue;
+      const id = row.item.id ?? row.item._id;
+      usageRows.set(id, [...(usageRows.get(id) ?? []), row]);
+    }
+    for (const group of usageRows.values()) {
+      const [row] = group;
+      if (group.length !== 1 || pools.has(row.key) || row.feature.usage.pool) continue;
+      if (!row.prepared.consumption.targets[0]) continue;
+      row.prepared.consumption.targets[0].type = "itemUses";
+      pools.set(row.key, [row]);
+    }
     for (const [key, group] of pools) {
       // Keep the same provider across preparations, including after the pool is spent.
       const provider =

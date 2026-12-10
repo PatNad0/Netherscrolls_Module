@@ -356,7 +356,8 @@ function normalizeNetherscrollsCharacterSpellSlots(actorPayload, character = nul
     actorPayload.system.spells[key] = {
       ...existing,
       ...(current == null ? {} : { value: Math.max(0, Math.trunc(current)) }),
-      ...(maximum == null ? {} : { max: Math.max(0, Math.trunc(maximum)) }),
+      // dnd5e derives max from class levels; override pins the Netherscrolls maximum.
+      ...(maximum == null ? {} : { override: Math.max(0, Math.trunc(maximum)) }),
     };
   }
   if (character.pactSlots) {
@@ -364,7 +365,7 @@ function normalizeNetherscrollsCharacterSpellSlots(actorPayload, character = nul
     actorPayload.system.spells.pact = {
       ...(actorPayload.system.spells.pact ?? {}),
       value: pact.current,
-      max: pact.max,
+      override: pact.max,
       level: pact.level,
     };
   }

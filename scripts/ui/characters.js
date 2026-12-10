@@ -485,6 +485,7 @@ async function importNetherscrollsSelectedCampaignCharacters(
           console.info(`${MODULE_ID} | Foundry Import | ${progressLabel} — ${stage}`);
         },
       });
+      console.info(`${MODULE_ID} | Foundry Import | ${progressLabel} — done`);
       debugNetherscrollsCharacterImport("Character import completed.", {
         characterId: importedCharacter.id,
         name: importedCharacter.name,

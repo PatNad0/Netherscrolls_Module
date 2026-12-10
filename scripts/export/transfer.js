@@ -149,6 +149,7 @@ async function importActorFromNetherscrolls(actor, { createDuplicate = false } =
       onProgress: /** Handle progress. */ (stage) =>
         console.info(`${MODULE_ID} | Foundry Import | ${actor.name ?? "Character"} — ${stage}`),
     });
+    console.info(`${MODULE_ID} | Foundry Import | ${actor.name ?? "Character"} — done`);
     ui?.notifications?.info?.(
       `Foundry Import succeeded: ${result.actor.name}`
     );

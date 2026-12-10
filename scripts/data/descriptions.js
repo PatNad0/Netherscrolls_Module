@@ -7,7 +7,10 @@ import { escapeHtml, toTrimmedStringOrNull } from "../core/utils.js";
 /** Normalize inferred feature title. */
 function normalizeNetherscrollsInferredFeatureTitle(value) {
   const title = toTrimmedStringOrNull(
-    String(value ?? "").replace(/^[\s*\u2022\-\u2013\u2014]+/, "")
+    String(value ?? "")
+      // Netherscrolls inline references, e.g. "@NS[items.<id>]{Bag of Holding}", keep only their label.
+      .replace(/@NS\[[^\]]*\](?:\{([^}]*)\})?/g, (_match, label) => label ?? "")
+      .replace(/^[\s*\u2022\-\u2013\u2014]+/, "")
   );
   if (!title) return null;
   if (/^(?:-|\u2013|\u2014|none|n\/a|null)$/i.test(title)) return null;

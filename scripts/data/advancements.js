@@ -441,7 +441,9 @@ function normalizeNetherscrollsSpellcastingProgression(value) {
   if (["half", "halfcaster", "1/2"].includes(normalized)) return "half";
   if (["third", "thirdcaster", "1/3"].includes(normalized)) return "third";
   if (["pact", "pactmagic"].includes(normalized)) return "pact";
-  if (["artificer"].includes(normalized)) return "artificer";
+  // Netherscrolls sends "artificerHalf" for the Artificer (half caster that rounds up).
+  if (["artificer", "artificerhalf", "halfup", "halfroundup"].includes(normalized))
+    return "artificer";
   return ["none", "full", "half", "third", "pact", "artificer"].includes(raw) ? raw : "none";
 }
 

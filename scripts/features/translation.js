@@ -80,7 +80,8 @@ function createNativeFeatureTranslation({ MODULE, NS, build, clone, uses }) {
           };
           activity.flags[MODULE] = { ...activity.flags[MODULE], nativeFeature: native };
           item.system.activities[id] = activity;
-          if (feature.usage?.pool)
+          // A lone usage feature (Eldritch Cannon, Spell-Storing Item) shows its uses on the item, like a pool.
+          if (feature.usage?.pool || (feature.usage && features.filter((f) => f.usage).length === 1))
             item.system.uses = uses(feature.usage, scope);
         } catch (error) {
           // Keep a valid supplied activity. A library entry may need actor-only
