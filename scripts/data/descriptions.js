@@ -4,12 +4,15 @@
  */
 import { escapeHtml, toTrimmedStringOrNull } from "../core/utils.js";
 
+/** Replace Netherscrolls inline references, e.g. "@NS[items.<id>]{Bag of Holding}", with their label. */
+function stripNetherscrollsInlineReferences(value) {
+  return String(value ?? "").replace(/@NS\[[^\]]*\](?:\{([^}]*)\})?/g, (_match, label) => label ?? "");
+}
+
 /** Normalize inferred feature title. */
 function normalizeNetherscrollsInferredFeatureTitle(value) {
   const title = toTrimmedStringOrNull(
-    String(value ?? "")
-      // Netherscrolls inline references, e.g. "@NS[items.<id>]{Bag of Holding}", keep only their label.
-      .replace(/@NS\[[^\]]*\](?:\{([^}]*)\})?/g, (_match, label) => label ?? "")
+    stripNetherscrollsInlineReferences(value)
       .replace(/^[\s*\u2022\-\u2013\u2014]+/, "")
   );
   if (!title) return null;
@@ -255,6 +258,7 @@ function appendNetherscrollsRaceTraits(system, row) {
 }
 
 export {
+  stripNetherscrollsInlineReferences,
   appendNetherscrollsRaceTraits,
   extractNetherscrollsFirstHtmlHeadingTitle,
   formatNetherscrollsProgressionCell,

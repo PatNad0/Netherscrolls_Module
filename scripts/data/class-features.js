@@ -21,6 +21,7 @@ import {
   normalizeNetherscrollsInferredFeatureTitle,
   renderNetherscrollsBlocks,
   stripNetherscrollsHtmlTags,
+  stripNetherscrollsInlineReferences,
 } from "./descriptions.js";
 import { normalizeNetherscrollsImagePath } from "./images.js";
 import {
@@ -1109,7 +1110,7 @@ function inferNetherscrollsFeatureChoiceType(title, source) {
 
 /** Retrieve feature title. */
 function getNetherscrollsFeatureTitle(feature) {
-  return toTrimmedStringOrNull(feature?.title ?? feature?.name) ?? "Class Feature";
+  return toTrimmedStringOrNull(stripNetherscrollsInlineReferences(feature?.title ?? feature?.name)) ?? "Class Feature";
 }
 
 /** Retrieve feature choices. */
@@ -1132,10 +1133,11 @@ function normalizeNetherscrollsFeatureChoices(feature) {
 function getNetherscrollsFeatureChoiceTitle(choice, index = 0) {
   if (choice && typeof choice === "object") {
     return (
-      toTrimmedStringOrNull(choice.title ?? choice.name ?? choice.label) ?? `Choice ${index + 1}`
+      toTrimmedStringOrNull(stripNetherscrollsInlineReferences(choice.title ?? choice.name ?? choice.label)) ??
+      `Choice ${index + 1}`
     );
   }
-  return toTrimmedStringOrNull(choice) ?? `Choice ${index + 1}`;
+  return toTrimmedStringOrNull(stripNetherscrollsInlineReferences(choice)) ?? `Choice ${index + 1}`;
 }
 
 /** Build feature choice description. */
