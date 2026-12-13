@@ -1,8 +1,8 @@
 {
   "id": "netherscrolls-module",
-  "title": "Netherscrolls Module",
-  "description": "Module supporting the Netherscrolls Experience.",
-  "version": "2.0.026",
+  "title": "NS-Larloch",
+  "description": "Netherscrolls website support.",
+  "version": "2.0.027",
   "authors": [
     {
       "name": "Pat"
