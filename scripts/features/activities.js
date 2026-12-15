@@ -1,10 +1,18 @@
 /**
- * Build attack, save, healing, damage, and utility activities from native features.
+ * Build attack, save, healing, damage, transform, and utility activities from native features.
  * Keep per-character preparation separate from the reusable feature definition.
  */
 
 /** Create native feature activities. */
-function createNativeFeatureActivities({ NS, clone, formula, number, uses }) {
+function createNativeFeatureActivities({
+  NS,
+  clone,
+  formula,
+  isTransformation,
+  number,
+  prepareTransformActivity,
+  uses,
+}) {
   // Netherscrolls names a magic weapon's physical damage "Magical Piercing". D&D5e has no such
   // type: it uses the base type, and the item's magical property bypasses resistance.
   const damageType = /** Handle damage type. */ (type) =>
@@ -25,7 +33,9 @@ function createNativeFeatureActivities({ NS, clone, formula, number, uses }) {
   /** Prepare one character-specific activity while retaining the reusable native feature on its flags. */
   function build(feature, original = {}, scope = {}, result) {
     const activity = createBaseActivity(feature, original, scope, result);
-    if (feature.featureType === "attack")
+    // A Transform activity cannot also roll, so a transformation comes before its roll type.
+    if (isTransformation(feature)) prepareTransformActivity(activity, feature, original, scope);
+    else if (feature.featureType === "attack")
       prepareAttackActivity(activity, feature, original, scope, result);
     else if (feature.featureType === "savingThrow")
       prepareSavingThrowActivity(activity, feature, scope, result);
@@ -47,8 +57,9 @@ function createNativeFeatureActivities({ NS, clone, formula, number, uses }) {
       value: 1,
       condition: "",
     };
+    // The chat card prints the flavor above the description, so filling both shows the text twice.
     activity.description ??= {
-      chatFlavor: feature.description ?? "",
+      chatFlavor: "",
       value: feature.description ?? "",
     };
     activity.effects ??= [];
@@ -88,6 +99,9 @@ function createNativeFeatureActivities({ NS, clone, formula, number, uses }) {
     delete activity.attack;
     delete activity.healing;
     delete activity.damage;
+    delete activity.profiles;
+    delete activity.settings;
+    delete activity.transform;
     return activity;
   }
 

@@ -1,0 +1,19 @@
+<section class="tab ns-companions-tab {{ tab.cssClass }}" data-tab="{{ tab.id }}" data-group="{{ tab.group }}">
+  <ul class="ns-companion-cards">
+    {{#each (netherscrollsCompanions actor)}}
+    <li class="ns-companion-card" draggable="true" data-ns-companion="{{ id }}" data-uuid="{{ uuid }}">
+      <img src="{{ img }}" alt="" draggable="false">
+      <div class="ns-companion-info">
+        <strong>{{ name }}</strong>
+        <span class="ns-companion-stats">
+          {{#if hp}}<span>HP {{ hp }}{{#if tempHp}} (+{{ tempHp }} temp){{/if}}</span>{{/if}}
+          {{#if ac}}<span>AC {{ ac }}</span>{{/if}}
+        </span>
+      </div>
+      <button type="button" class="always-interactive" data-action="showDocument" aria-label="Open {{ name }}'s sheet">
+        <i class="fas fa-up-right-from-square" inert></i> Open sheet
+      </button>
+    </li>
+    {{/each}}
+  </ul>
+</section>

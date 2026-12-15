@@ -44,6 +44,7 @@ import {
   normalizeNetherscrollsSubclassIdentifier,
   slugifyNetherscrollsIdentifier,
 } from "./rules.js";
+import { resolveNetherscrollsTransformation } from "./transformations.js";
 
 /** Give each feature and choice a reusable library definition with stable ownership metadata. */
 function normalizeNetherscrollsClassFeatureData(descriptor) {
@@ -352,7 +353,14 @@ function buildNetherscrollsFeatureChoiceDescriptors(parentDescriptor) {
 function buildNetherscrollsFeatureChoiceItem(parentDescriptor, choice, index, netherscrollsId) {
   const parentFeature = parentDescriptor.feature;
   const title = getNetherscrollsFeatureChoiceTitle(choice, index);
-  const source = choice && typeof choice === "object" ? choice : {};
+  // Read before the title below replaces the monster link a retired Feral form depends on.
+  const source =
+    choice && typeof choice === "object"
+      ? resolveNetherscrollsTransformation(choice, {
+          parentFeature,
+          classSource: parentDescriptor.classSource,
+        })
+      : {};
   return {
     ...source,
     _id: netherscrollsId,
@@ -376,7 +384,12 @@ function buildNetherscrollsFeatureChoiceItem(parentDescriptor, choice, index, ne
 function buildNetherscrollsFeatureChoiceFallbackDescription(choice, parentFeature) {
   const sections = [];
   const creature = choice?.creature;
-  if (creature && typeof creature === "object") {
+  // A form whose title links its library monster shows that stat block, which has all of it.
+  const monster = /@NS\[monsters\.([^\]\s]+)\]/i.exec(choice?.title ?? choice?.name ?? "");
+  if (monster) {
+    const name = getNetherscrollsFeatureChoiceTitle(choice).replace(/[{}]/g, "");
+    sections.push(`<p>@NSEmbed[monsters.${monster[1]}]{${escapeHtml(name)}}</p>`);
+  } else if (creature && typeof creature === "object") {
     const challenge = Number(creature.challengeRating);
     const fractions = { 0.125: "1/8", 0.25: "1/4", 0.5: "1/2" };
     const header = [

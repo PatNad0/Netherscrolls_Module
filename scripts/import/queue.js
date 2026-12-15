@@ -31,6 +31,7 @@ import { isPrimaryNetherscrollsGM } from "../core/utils.js";
 import { getActorCharacterId, normalizeNetherscrollsReferenceValue } from "../data/references.js";
 import { exportNetherscrollsCampaignActors } from "../export/transfer.js";
 import { findNetherscrollsActorByCharacterId } from "../foundry/actors.js";
+import { isNetherscrollsTransformedActor } from "../data/transformations.js";
 import { getWorldActors } from "../foundry/collections.js";
 import {
   findOrCreateNetherscrollsCharacterFolder,
@@ -396,12 +397,12 @@ async function pollNetherscrollsImportQueues() {
     }
     if (imported) {
       ui?.notifications?.info?.(
-        `Foundry Import queue: ${imported} character${imported === 1 ? "" : "s"} applied.`
+        `NS-Import queue: ${imported} character${imported === 1 ? "" : "s"} applied.`
       );
     }
     if (exported) {
       ui?.notifications?.info?.(
-        `Foundry Export queue: ${exported} character${exported === 1 ? "" : "s"} sent.`
+        `NS-Export queue: ${exported} character${exported === 1 ? "" : "s"} sent.`
       );
     }
     return { imported, exported, failed };
@@ -437,6 +438,7 @@ function findNetherscrollsActorForQueuedExport(queuedExport, guildId = undefined
         /** Find the matching entry while find actor for queued export. */
         (actor) =>
           actor?.type === "character" &&
+          !isNetherscrollsTransformedActor(actor) &&
           String(actor?.id ?? actor?._id ?? "") === foundryActorId &&
           (!getActorCharacterId(actor) || getActorCharacterId(actor) === queuedExport?.id) &&
           (!guild ||

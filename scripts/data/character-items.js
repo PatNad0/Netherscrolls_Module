@@ -11,7 +11,10 @@ import {
 } from "../core/utils.js";
 import { normalizeNetherscrollsFeatType } from "./feats.js";
 import { normalizeNetherscrollsImportImagePath } from "./images.js";
-import { normalizeNetherscrollsActivityDamage } from "./item-fields.js";
+import {
+  normalizeNetherscrollsActivityDamage,
+  removeNetherscrollsRepeatedText,
+} from "./item-fields.js";
 import {
   duplicateNetherscrollsDocumentData,
   getItemNetherId,
@@ -231,6 +234,7 @@ function prepareNetherscrollsCharacterActorItemData(
   const data = document ? fromCompendium : sourceData;
   if (document) applyNetherscrollsCharacterItemState(data, sourceData);
   normalizeNetherscrollsActivityDamage(data);
+  removeNetherscrollsRepeatedText(data);
   const sourceEmbeddedId = getNetherscrollsFoundryEmbeddedId(sourceData?._id ?? source?._id);
   delete data._id;
   delete data.id;

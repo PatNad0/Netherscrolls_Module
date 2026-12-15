@@ -4,6 +4,11 @@
  */
 import { MODULE_ID } from "../core/constants.js";
 import { duplicateNetherscrollsData, toNumber, toTrimmedStringOrNull } from "../core/utils.js";
+import {
+  isNetherscrollsTextRepeated,
+  removeNetherscrollsRepeatedFeatureText,
+  stripNetherscrollsHtmlTags,
+} from "./descriptions.js";
 import { normalizeNetherscrollsReferenceValue } from "./references.js";
 import { buildNetherscrollsSpellSource } from "./spell-fields.js";
 
@@ -49,6 +54,44 @@ function normalizeNetherscrollsActivityDamage(item) {
       );
       if (!cleaned.includes("[") && !cleaned.includes("]")) part.custom.formula = cleaned;
     }
+  }
+}
+
+// The API describes every basic weapon attack with this sentence instead of the weapon's own text.
+const NETHERSCROLLS_GENERIC_ATTACK_TEXT =
+  /^ordinary weapon attack\. ability and magical bonus apply once\b/i;
+
+// The item's description is the one place for its text: D&D5e's chat card falls back to it when an
+// activity has none. Empty every other field that only says the same thing again.
+function removeNetherscrollsRepeatedText(item) {
+  const description = item?.system?.description;
+  if (description?.value)
+    description.value = removeNetherscrollsRepeatedFeatureText(description.value);
+  const itemText = description?.value ?? "";
+  if (description?.chat && isNetherscrollsTextRepeated(description.chat, itemText))
+    description.chat = "";
+
+  for (const activity of Object.values(item?.system?.activities ?? {})) {
+    const text = activity?.description;
+    if (!text || typeof text !== "object") continue;
+    for (const field of ["value", "chatFlavor"]) {
+      if (!text[field]) continue;
+      const others = field === "value" ? [itemText] : [itemText, text.value];
+      if (
+        NETHERSCROLLS_GENERIC_ATTACK_TEXT.test(stripNetherscrollsHtmlTags(text[field])) ||
+        others.some((other) => isNetherscrollsTextRepeated(text[field], other))
+      )
+        text[field] = "";
+    }
+    // A summary of the spell's own "This spell has no effect on undead or constructs."
+    if (/^restriction: unaffected:/i.test(text.chatFlavor ?? "") && /\bno effect on\b/i.test(itemText))
+      text.chatFlavor = "";
+  }
+
+  for (const effect of Array.isArray(item?.effects) ? item.effects : []) {
+    // Effects built from Netherscrolls bonuses describe the modifier itself, not the item.
+    if (!effect?.description || effect.flags?.netherscrolls?.nativeEffect) continue;
+    if (isNetherscrollsTextRepeated(effect.description, itemText)) effect.description = "";
   }
 }
 
@@ -119,7 +162,10 @@ function applyNetherscrollsImportFlags(documentData, source, netherscrollsId) {
     netherscrollsId
   );
 
-  if (!netherscrollsId) return;
+  if (!netherscrollsId) {
+    removeNetherscrollsRepeatedText(documentData);
+    return;
+  }
   documentData.flags = documentData.flags ?? {};
   documentData.flags.netherscrolls = {
     ...(documentData.flags.netherscrolls ?? {}),
@@ -138,6 +184,7 @@ function applyNetherscrollsImportFlags(documentData, source, netherscrollsId) {
   if (source?.isHomebrew != null)
     documentData.flags[MODULE_ID].isHomebrew = Boolean(source.isHomebrew);
   globalThis.NetherscrollsEffects.features.translateItem(documentData, source);
+  removeNetherscrollsRepeatedText(documentData);
 }
 
 /** Rebuild old compendium projections on the owned copy, keeping activity effect IDs. */
@@ -232,6 +279,7 @@ export {
   normalizeNetherscrollsActivityDamage,
   normalizeNetherscrollsItemUses,
   prepareNetherscrollsItemEffects,
+  removeNetherscrollsRepeatedText,
   sanitizeNetherscrollsActivityTargets,
   sanitizeNetherscrollsFormulaCount,
   sanitizeNetherscrollsTargetData,

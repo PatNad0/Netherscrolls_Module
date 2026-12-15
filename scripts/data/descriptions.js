@@ -237,6 +237,67 @@ function stripNetherscrollsHtmlTags(value) {
     .trim();
 }
 
+/** Reduce text to its letters and digits, so markup, reference links and punctuation do not matter. */
+function getNetherscrollsComparableText(value) {
+  return stripNetherscrollsHtmlTags(value)
+    .replace(/&amp;/gi, "&")
+    .replace(/[@&]\w+\[([^\]]*)\](?:\{([^}]*)\})?/g, (_match, target, label) => label ?? target)
+    // Left behind where the API flattened a rollable table to text.
+    .replace(/\bOpen RollTable\b.*$/i, "")
+    .replace(/&(?:[a-z]+|#\w+);/gi, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}+]+/gu, "");
+}
+
+/** Tell whether another text already says all of this one: as a whole, or sentence by sentence. */
+function isNetherscrollsTextRepeated(value, other) {
+  const text = getNetherscrollsComparableText(value);
+  const known = getNetherscrollsComparableText(other);
+  if (!text || !known) return false;
+  if (text === known) return true;
+  // A word or two can appear in a longer text without repeating it.
+  if (text.length < 15) return false;
+  return (
+    known.includes(text) ||
+    stripNetherscrollsHtmlTags(value)
+      .split(/(?<=[.!?])\s+/)
+      .every((sentence) => known.includes(getNetherscrollsComparableText(sentence)))
+  );
+}
+
+// The API ends a description with a marked "Features" section that restates each feature's rules,
+// usually the paragraphs just above it. Keep a feature's rules only where they are new, and its
+// list of rolls, uses and costs always. The markers stay: the API replaces the section by them.
+function removeNetherscrollsRepeatedFeatureText(html) {
+  const section =
+    /(<!-- netherscrolls:item-features:start -->)([\s\S]*?)(<!-- netherscrolls:item-features:end -->)/;
+  const match = section.exec(html);
+  if (!match) return html;
+  const [heading, ...features] = match[2].split(/(?=<h3>)/);
+  let known = html.replace(section, "");
+  const kept = [];
+  for (const feature of features) {
+    const parts = /^(<h3>[\s\S]*?<\/h3>)([\s\S]*?)(<ul>(?:(?!<ul>)[\s\S])*<\/ul>)?\s*$/.exec(feature);
+    if (!parts) {
+      kept.push(feature);
+      continue;
+    }
+    const [, title, rules, details = ""] = parts;
+    // Only plain paragraphs can be dropped one by one without breaking the markup around them.
+    const isPlain = !/<(?!\/?(?:p|br|em|strong|b|i|span|a)\b)/i.test(rules);
+    const paragraphs = isPlain ? rules.split(/(?=<p\b)|\n\s*\n/) : [rules];
+    const fresh = paragraphs.filter((paragraph) => {
+      if (isNetherscrollsTextRepeated(paragraph, known)) return false;
+      known += ` ${paragraph}`;
+      return Boolean(stripNetherscrollsHtmlTags(paragraph));
+    });
+    if (fresh.length === paragraphs.length) kept.push(feature);
+    else if (fresh.length || details) kept.push(`${title}${fresh.join("\n\n")}${details}\n`);
+  }
+  const replacement = kept.length ? match[1] + heading + kept.join("") + match[3] : "";
+  return html.replace(section, () => replacement).trimEnd();
+}
+
 /** Show a race's traits on its Item; the API sends them beside the race's own description. */
 function appendNetherscrollsRaceTraits(system, row) {
   const description = toTrimmedStringOrNull(system.description?.value) ?? "";
@@ -266,8 +327,10 @@ export {
   getNetherscrollsHtmlValue,
   getNetherscrollsProgressionColumnLabel,
   getNetherscrollsProgressionTable,
+  isNetherscrollsTextRepeated,
   joinNetherscrollsHtmlSections,
   normalizeNetherscrollsInferredFeatureTitle,
+  removeNetherscrollsRepeatedFeatureText,
   renderNetherscrollsBlocks,
   stripNetherscrollsHtmlTags,
 };

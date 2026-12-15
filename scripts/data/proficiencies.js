@@ -38,6 +38,21 @@ const NETHERSCROLLS_TOOL_CATEGORIES = {
 };
 const NETHERSCROLLS_VEHICLES = { land: "land", water: "water", sea: "water", air: "air", space: "space" };
 
+// Tools of the Netherscrolls library that D&D5e does not define.
+const NETHERSCROLLS_EXTRA_TOOLS = { dragon: { label: "Three-Dragon Ante Set", ability: "wis" } };
+
+/** Add the missing library tools, keeping any that another module already defined. */
+function registerNetherscrollsTools() {
+  const { tools, toolProficiencies } = globalThis.CONFIG?.DND5E ?? {};
+  if (!tools || !toolProficiencies) return;
+  for (const [key, { label, ability }] of Object.entries(NETHERSCROLLS_EXTRA_TOOLS)) {
+    if (tools[key] || toolProficiencies[key]) continue;
+    // D&D5e names a tool after its base item. Without one, the name comes from this list.
+    toolProficiencies[key] = label;
+    tools[key] = { ability, id: "" };
+  }
+}
+
 /** Resolve one weapon name to its D&D5e proficiency keys. */
 function resolveNetherscrollsWeaponProficiency(name) {
   const compact = compactNetherscrollsTraitName(name);
@@ -85,6 +100,8 @@ function resolveNetherscrollsToolProficiency(name) {
   const id = match?.[1][0];
   const configured = globalThis.CONFIG?.DND5E?.tools;
   if (!id || (configured && !configured[id])) return [];
+  // Listed beside the categories (see registerNetherscrollsTools), not inside one.
+  if (globalThis.CONFIG?.DND5E?.toolProficiencies?.[id]) return [`tool:${id}`];
   const category = Object.keys(NETHERSCROLLS_TOOL_CATEGORIES).find((key) =>
     NETHERSCROLLS_TOOL_CATEGORIES[key].split(" ").includes(id)
   );
@@ -170,4 +187,8 @@ function applyNetherscrollsBackgroundProficiencies(system, row) {
   }
 }
 
-export { applyNetherscrollsBackgroundProficiencies, normalizeNetherscrollsCharacterProficiencies };
+export {
+  applyNetherscrollsBackgroundProficiencies,
+  normalizeNetherscrollsCharacterProficiencies,
+  registerNetherscrollsTools,
+};

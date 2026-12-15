@@ -93,8 +93,8 @@ function registerNetherscrollsSettings() {
   });
 
   game.settings.register(MODULE_ID, SETTINGS.exportButton, {
-    name: "Foundry Export button",
-    hint: "Show the Foundry Export button on linked character sheets.",
+    name: "NS-Export and NS-Import buttons",
+    hint: "Show the NS-Export and NS-Import buttons on character sheets.",
     scope: "client",
     config: true,
     type: Boolean,

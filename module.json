@@ -2,7 +2,7 @@
   "id": "netherscrolls-module",
   "title": "Netherscrolls Module",
   "description": "Module supporting the Netherscrolls Experience.",
-  "version": "2.0.026",
+  "version": "2.0.028",
   "authors": [
     {
       "name": "Pat"
@@ -13,7 +13,7 @@
   "download": "https://github.com/PatNad0/Netherscrolls_Module/releases/latest/download/Netherscrolls_Module.zip",
   "compatibility": {
     "minimum": "13",
-    "verified": "14.365"
+    "verified": "14.371"
   },
   "languages": [
     {

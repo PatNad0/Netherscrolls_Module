@@ -10,6 +10,7 @@ import {
   getActorCompanionOwnerId,
   normalizeNetherscrollsReferenceValue,
 } from "../data/references.js";
+import { isNetherscrollsTransformedActor } from "../data/transformations.js";
 import { getWorldActors } from "./collections.js";
 
 /** World Actors that may belong to the request's guild (untagged Actors included). */
@@ -17,6 +18,8 @@ function getNetherscrollsGuildActors(guildId = undefined) {
   const guild = getNetherscrollsRequestGuildId(guildId);
   return getWorldActors().filter(
     /** Keep Actors of this guild or of no recorded guild. */ (actor) => {
+      // D&D5e's copy for a transformation carries the same link as the Actor it stands for.
+      if (isNetherscrollsTransformedActor(actor)) return false;
       const actorGuild = getActorNetherscrollsGuildId(actor);
       return !guild || !actorGuild || actorGuild === guild;
     }
@@ -58,13 +61,7 @@ function findNetherscrollsActorByCharacterId(
   if (!id) return null;
   // Character ids exist only inside their own guild: an Actor tagged with another
   // guild is never the same character, even with the same id or name.
-  const guild = getNetherscrollsRequestGuildId(guildId);
-  const actors = getWorldActors().filter(
-    /** Keep entries that satisfy the condition while find actor by character id. */ (actor) => {
-      const actorGuild = getActorNetherscrollsGuildId(actor);
-      return !guild || !actorGuild || actorGuild === guild;
-    }
-  );
+  const actors = getNetherscrollsGuildActors(guildId);
   const linked = actors.find(
     /** Find the matching entry while find actor by character id. */ (actor) =>
       String(getActorCharacterId(actor) ?? "") === id

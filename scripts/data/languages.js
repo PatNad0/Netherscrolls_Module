@@ -117,13 +117,20 @@ function buildNetherscrollsRaceLanguageChoice(option, grants, languages, unknown
   };
 }
 
+/** Detect text that offers every language, such as "Any one language learned from a past host". */
+function isNetherscrollsOpenLanguage(name) {
+  return /^any\b.*\blanguages?\b/i.test(String(name));
+}
+
 /** Read a background choice; each constraint's minimum becomes its own, narrower choice. */
 function buildNetherscrollsBackgroundChoices(choice, toKeys) {
   let remaining = Math.trunc(toNumber(choice?.choose, 0));
   if (remaining <= 0) return { choices: [], hint: "" };
-  let pool = toKeys(choice.options);
+  const options = Array.isArray(choice.options) ? choice.options : [];
+  const open = options.filter(isNetherscrollsOpenLanguage);
+  let pool = open.length ? ["languages:*"] : toKeys(options);
   const choices = [];
-  const hints = [toTrimmedStringOrNull(choice.note)];
+  const hints = [toTrimmedStringOrNull(choice.note), ...open.map((text) => `${text}.`)];
   for (const constraint of Array.isArray(choice.constraints) ? choice.constraints : []) {
     const subset = toKeys(constraint?.options);
     const min = Math.min(remaining, Math.max(0, Math.trunc(toNumber(constraint?.min, 0))));
@@ -159,11 +166,17 @@ function applyNetherscrollsLanguageAdvancement(system, row, typeKey) {
       buildNetherscrollsRaceLanguageChoice(option, grants, languages, unknown)
     );
   } else if (typeKey === "backgrounds") {
-    grants = toKeys(row?.proficiency?.languages);
+    const names = row?.proficiency?.languages;
+    const granted = Array.isArray(names) ? names : [];
+    const open = granted.filter(isNetherscrollsOpenLanguage);
+    grants = toKeys(granted.filter((name) => !open.includes(name)));
     ({ choices, hint } = buildNetherscrollsBackgroundChoices(
       row?.proficiencyChoices?.languages,
       toKeys
     ));
+    // Each open entry is one free pick; its text tells the player what to pick.
+    choices.push(...open.map(() => ({ count: 1, pool: ["languages:*"] })));
+    hint = [hint, ...open.map((text) => `${text}.`)].filter(Boolean).join(" ");
   }
   if (unknown.size)
     console.warn(

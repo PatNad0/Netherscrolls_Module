@@ -10,6 +10,7 @@ import {
   yieldNetherscrollsMainThread,
 } from "../core/utils.js";
 import {
+  getNetherscrollsCompanionEntryId,
   getNetherscrollsCompanionOwnerSheet,
   prepareNetherscrollsCompanionActorData,
 } from "../data/companions.js";
@@ -24,6 +25,7 @@ import {
 } from "../foundry/actors.js";
 import { getWorldFolders } from "../foundry/collections.js";
 
+// Foundry writes `parent` and `pack` into the options it receives: always pass a copy.
 const NETHERSCROLLS_COMPANION_WRITE_OPTIONS = Object.freeze({
   render: false,
   renderSheet: false,
@@ -119,13 +121,15 @@ async function updateNetherscrollsCompanionActor(actor, data, ownerActor) {
     root.prototypeToken = { ...root.prototypeToken };
     delete root.prototypeToken.disposition;
   }
-  await actor.update(root, NETHERSCROLLS_COMPANION_WRITE_OPTIONS);
+  await actor.update(root, { ...NETHERSCROLLS_COMPANION_WRITE_OPTIONS });
 
   const itemIds = Array.from(actor.items ?? [])
     .map(/** Item id. */ (item) => item?.id)
     .filter(Boolean);
   if (itemIds.length)
-    await actor.deleteEmbeddedDocuments("Item", itemIds, NETHERSCROLLS_COMPANION_WRITE_OPTIONS);
+    await actor.deleteEmbeddedDocuments("Item", itemIds, {
+      ...NETHERSCROLLS_COMPANION_WRITE_OPTIONS,
+    });
   if (items.length)
     await actor.createEmbeddedDocuments("Item", items, {
       ...NETHERSCROLLS_COMPANION_WRITE_OPTIONS,
@@ -145,7 +149,7 @@ async function updateNetherscrollsCompanionActor(actor, data, ownerActor) {
     await actor.deleteEmbeddedDocuments(
       "ActiveEffect",
       effectIds,
-      NETHERSCROLLS_COMPANION_WRITE_OPTIONS
+      { ...NETHERSCROLLS_COMPANION_WRITE_OPTIONS }
     );
   if (effects.length)
     await actor.createEmbeddedDocuments("ActiveEffect", effects, {
@@ -157,19 +161,31 @@ async function updateNetherscrollsCompanionActor(actor, data, ownerActor) {
 /**
  * Import the companions of a character just imported. `importedCharacter.companions` is the
  * transfer's list; without one (an older API), companions are left untouched and null is returned.
+ * `companionIds` limits the import to the companions picked in the import window; the others are
+ * left exactly as they are.
  */
 async function importNetherscrollsCharacterCompanions(
   importedCharacter,
   ownerActor,
-  { characterFolder = null, guildId = "", onProgress = null } = {}
+  { characterFolder = null, companionIds = null, guildId = "", onProgress = null } = {}
 ) {
   if (!Array.isArray(importedCharacter?.companions)) return null;
   const characterId = normalizeNetherscrollsReferenceValue(importedCharacter.id);
   const result = { created: 0, updated: 0, failed: [], missing: [], review: [] };
   const failures = importedCharacter.companionFailures ?? [];
-  result.failed.push(...failures.map(describeNetherscrollsCompanionFailure));
+  // A companion that could not be prepared cannot be picked, so a picked import does not report it.
+  if (!companionIds) result.failed.push(...failures.map(describeNetherscrollsCompanionFailure));
   const listed = new Set(getNetherscrollsCompanionFailureIds(failures));
-  const entries = importedCharacter.companions;
+  for (const entry of importedCharacter.companions) {
+    const companionId = getNetherscrollsCompanionEntryId(entry);
+    if (companionId) listed.add(companionId);
+  }
+  const entries = companionIds
+    ? importedCharacter.companions.filter(
+        /** Keep the picked companions. */ (entry) =>
+          companionIds.has(getNetherscrollsCompanionEntryId(entry))
+      )
+    : importedCharacter.companions;
   const owner = entries.length ? getNetherscrollsCompanionOwnerSheet(ownerActor) : null;
   let folder = null;
 
@@ -183,7 +199,6 @@ async function importNetherscrollsCharacterCompanions(
         characterId,
       });
       if (!prepared) throw new Error("The transfer has no Foundry Actor for this companion.");
-      listed.add(prepared.companionId);
       const actor = findNetherscrollsCompanionActor(prepared.companionId, { guildId });
       if (actor) {
         await updateNetherscrollsCompanionActor(actor, prepared.data, ownerActor);
@@ -217,7 +232,7 @@ async function importNetherscrollsCharacterCompanions(
     if (actor.flags?.[MODULE_ID]?.companionMissing === true) continue;
     await actor.update(
       { [`flags.${MODULE_ID}.companionMissing`]: true },
-      NETHERSCROLLS_COMPANION_WRITE_OPTIONS
+      { ...NETHERSCROLLS_COMPANION_WRITE_OPTIONS }
     );
     result.missing.push(actor.name);
   }

@@ -608,14 +608,17 @@ function formatNetherscrollsCharacterStage(stage) {
   return text ? text[0].toUpperCase() + text.slice(1) : "";
 }
 
-/** Open the character import window; one step per selected character. */
-function openNetherscrollsCharacterImportProgress(characters) {
+/**
+ * Open the character import window; one step per selected entry. `noun` names the entries when
+ * some of them are companions.
+ */
+function openNetherscrollsCharacterImportProgress(characters, { noun = "characters" } = {}) {
   const names = characters.map(
     /** Display name. */ (character) => character?.name ?? "Unnamed Character"
   );
   const stepId = /** Step id of a character. */ (index) => `character-${index}`;
   const tracker = openNetherscrollsImportProgress({
-    title: names.length === 1 ? `Importing ${names[0]}` : `Importing ${names.length} characters`,
+    title: names.length === 1 ? `Importing ${names[0]}` : `Importing ${names.length} ${noun}`,
     icon: "fa-solid fa-users",
     steps: names.map(
       /** One step per character. */ (name, index) => ({
@@ -656,10 +659,10 @@ function openNetherscrollsCharacterImportProgress(characters) {
       const imported = names.length - failed;
       tracker.finish({
         title: failed
-          ? `${failed} of ${names.length} characters failed`
+          ? `${failed} of ${names.length} ${noun} failed`
           : names.length === 1
             ? `${names[0]} imported`
-            : `${names.length} characters imported`,
+            : `${names.length} ${noun} imported`,
         detail: failed
           ? `${imported} imported. See the console for the failures.`
           : `Done in ${tracker.elapsed}.`,

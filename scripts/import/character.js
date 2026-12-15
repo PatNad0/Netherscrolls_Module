@@ -36,7 +36,10 @@ import {
 import { sanitizeNetherscrollsImportResponseImages } from "../data/images.js";
 import { buildNetherscrollsPortableActiveEffects, prepareNetherscrollsItemEffects } from "../data/item-fields.js";
 import { normalizeNetherscrollsReferenceValue } from "../data/references.js";
-import { findNetherscrollsActorByCharacterId } from "../foundry/actors.js";
+import {
+  findNetherscrollsActorByCharacterId,
+  findNetherscrollsCompanionActor,
+} from "../foundry/actors.js";
 import { repairNetherscrollsActorClassFeatures } from "../foundry/class-features.js";
 import { getWorldFolders } from "../foundry/collections.js";
 import { scheduleNetherscrollsActorSheetRender } from "../foundry/documents.js";
@@ -48,6 +51,10 @@ import {
 } from "../foundry/reconciliation.js";
 import { resolveNetherscrollsCharacterItemSources } from "./character-library.js";
 import { importNetherscrollsCharacterCompanions } from "./companions.js";
+import {
+  importNetherscrollsCharacterMonsters,
+  linkNetherscrollsTransformationForms,
+} from "./monster-references.js";
 import {
   netherscrollsCharacterImportLocks,
   netherscrollsLibraryReplacementState,
@@ -112,7 +119,7 @@ async function findOrCreateNetherscrollsCharacterFolder() {
 async function importNetherscrollsCampaignCharacter(
   importedCharacter,
   folder,
-  { onProgress = null, createDuplicate = false } = {}
+  { onProgress = null, createDuplicate = false, companionIds = null } = {}
 ) {
   if (netherscrollsLibraryReplacementState.active)
     throw new Error("Wait for the library replacement to finish before importing characters.");
@@ -132,6 +139,7 @@ async function importNetherscrollsCampaignCharacter(
 
   const importPromise = applyNetherscrollsCampaignCharacter(importedCharacter, folder, {
     onProgress,
+    companionIds,
   });
   netherscrollsCharacterImportLocks.set(characterId, importPromise);
   try {
@@ -146,6 +154,43 @@ async function importNetherscrollsCampaignCharacter(
       })
     );
   }
+}
+
+/**
+ * Import only the picked companions of a character. They are calculated from the character's sheet,
+ * so it must already be in Foundry; that sheet is read, never changed.
+ */
+async function importNetherscrollsCampaignCompanions(
+  importedCharacter,
+  folder,
+  { companionIds, onProgress = null } = {}
+) {
+  if (netherscrollsLibraryReplacementState.active)
+    throw new Error("Wait for the library replacement to finish before importing companions.");
+  const characterId = normalizeNetherscrollsReferenceValue(importedCharacter?.id);
+  // A failed import of the character does not prevent this one; its Actor is checked below.
+  await netherscrollsCharacterImportLocks.get(characterId)?.catch(/** Ignore. */ () => null);
+  const guildId = getNetherscrollsRequestGuildId(importedCharacter?.guildId || undefined);
+  const owner = findNetherscrollsActorByCharacterId(characterId, null, {
+    guildId,
+  });
+  const name = importedCharacter?.name ?? "The character";
+  if (!owner)
+    throw new Error(
+      `${name} is not in Foundry yet. Import ${name} first: companions are calculated from that sheet.`
+    );
+  const companions = await importNetherscrollsCharacterCompanions(importedCharacter, owner, {
+    characterFolder: folder,
+    companionIds,
+    guildId,
+    onProgress,
+  });
+  if (!companions) throw new Error("Netherscrolls did not send this character's companions.");
+  reportNetherscrollsCompanionImport(owner.name, companions);
+  scheduleNetherscrollsActorSheetRender(owner);
+  for (const companionId of companionIds)
+    scheduleNetherscrollsActorSheetRender(findNetherscrollsCompanionActor(companionId, { guildId }));
+  return { actor: owner, created: false, companions };
 }
 
 /** Time each progress stage, so a slow import shows where it spent its time. */
@@ -175,7 +220,7 @@ function createNetherscrollsStageTimer(report) {
 async function applyNetherscrollsCampaignCharacter(
   importedCharacter,
   folder,
-  { onProgress = null, createDuplicate = false } = {}
+  { onProgress = null, createDuplicate = false, companionIds = null } = {}
 ) {
   const characterId = normalizeNetherscrollsReferenceValue(importedCharacter?.id);
   const timer = createNetherscrollsStageTimer(onProgress);
@@ -458,6 +503,7 @@ async function applyNetherscrollsCampaignCharacter(
     if (!createDuplicate) {
       companions = await importNetherscrollsCharacterCompanions(importedCharacter, actor, {
         characterFolder: folder,
+        companionIds,
         guildId,
         onProgress,
       });
@@ -473,6 +519,32 @@ async function applyNetherscrollsCampaignCharacter(
     };
   }
   reportNetherscrollsCompanionImport(actorPayload.name, companions);
+
+  // Stat blocks shown in descriptions are extra: without them the character is still complete.
+  try {
+    onProgress?.("adding monsters shown in descriptions and forms...");
+    await importNetherscrollsCharacterMonsters(actor.items, { guildId });
+  } catch (err) {
+    console.warn(`${MODULE_ID} | ${actorPayload.name}: monster stat blocks could not be added.`, err);
+    ui?.notifications?.warn?.(
+      `${actorPayload.name}: monster stat blocks could not be added (${err?.message ?? err}). The character itself was imported.`
+    );
+  }
+  // Also after a failed download: forms already in the library still work.
+  try {
+    const unresolved = await linkNetherscrollsTransformationForms(actor);
+    if (unresolved.length) {
+      ui?.notifications?.warn?.(
+        `${actorPayload.name}: ${unresolved.length} form${unresolved.length === 1 ? " is" : "s are"} not in the monster library, so Transform cannot use ${unresolved.length === 1 ? "it" : "them"}. See the browser console.`
+      );
+      console.warn(`${MODULE_ID} | ${actorPayload.name}: missing forms.`, unresolved);
+    }
+  } catch (err) {
+    console.warn(`${MODULE_ID} | ${actorPayload.name}: forms could not be linked.`, err);
+    ui?.notifications?.warn?.(
+      `${actorPayload.name}: forms could not be linked (${err?.message ?? err}). The character itself was imported.`
+    );
+  }
   onProgress?.("complete.");
   console.info(`${MODULE_ID} | Foundry Import | ${actorPayload.name}: ${timer.summary()}`);
 
@@ -510,4 +582,5 @@ export {
   findOrCreateNetherscrollsCharacterFolder,
   hydrateNetherscrollsImportedCharacter,
   importNetherscrollsCampaignCharacter,
+  importNetherscrollsCampaignCompanions,
 };

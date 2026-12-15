@@ -5,7 +5,6 @@
 import { MODULE_ID } from "../core/constants.js";
 import { isFoundryExportButtonEnabled } from "../core/settings.js";
 import { toNumber } from "../core/utils.js";
-import { getActorCharacterId } from "../data/references.js";
 import { exportActorToNetherscrolls, importActorFromNetherscrolls } from "../export/transfer.js";
 
 const netherscrollsSpellbookPatchedClasses = new WeakSet();
@@ -120,13 +119,13 @@ function injectFoundryExportButtonV1(app, html) {
   if (header.find(".netherscrolls-export-button, .netherscrolls-import-button").length) return;
 
   const exportButton = $(
-    `<a class="header-button netherscrolls-export-button" title="Foundry Export">
-      <i class="fas fa-cloud-upload-alt"></i>Foundry Export
+    `<a class="header-button netherscrolls-export-button" title="NS-Export">
+      <i class="fas fa-cloud-upload-alt"></i>NS-Export
     </a>`
   );
   const importButton = $(
-    `<a class="header-button netherscrolls-import-button" title="Foundry Import">
-      <i class="fas fa-cloud-download-alt"></i>Foundry Import
+    `<a class="header-button netherscrolls-import-button" title="NS-Import">
+      <i class="fas fa-cloud-download-alt"></i>NS-Import
     </a>`
   );
 
@@ -159,15 +158,6 @@ function injectFoundryExportButtonV1(app, html) {
     header.prepend(exportButton);
   }
   exportButton.after(importButton);
-  if (getActorCharacterId(actor)) {
-    const duplicateButton = $(
-      '<a class="header-button netherscrolls-duplicate-button"><i class="fas fa-copy"></i>Create a duplicate</a>'
-    );
-    duplicateButton.on("click", () => {
-      importActorFromNetherscrolls(actor, { createDuplicate: true }).catch(() => {});
-    });
-    importButton.after(duplicateButton);
-  }
 }
 
 /** Handle inject foundry export button v2. */
@@ -186,8 +176,8 @@ function injectFoundryExportButtonV2(app, element) {
   const exportButton = document.createElement("button");
   exportButton.type = "button";
   exportButton.classList.add("header-control", "netherscrolls-export-button");
-  exportButton.title = "Foundry Export";
-  exportButton.innerHTML = '<i class="fas fa-cloud-upload-alt"></i><span>Foundry Export</span>';
+  exportButton.title = "NS-Export";
+  exportButton.innerHTML = '<i class="fas fa-cloud-upload-alt"></i><span>NS-Export</span>';
   exportButton.addEventListener(
     "click",
     /** Handle the user event while handle inject foundry export button v2. */ () => {
@@ -201,8 +191,8 @@ function injectFoundryExportButtonV2(app, element) {
   const importButton = document.createElement("button");
   importButton.type = "button";
   importButton.classList.add("header-control", "netherscrolls-import-button");
-  importButton.title = "Foundry Import";
-  importButton.innerHTML = '<i class="fas fa-cloud-download-alt"></i><span>Foundry Import</span>';
+  importButton.title = "NS-Import";
+  importButton.innerHTML = '<i class="fas fa-cloud-download-alt"></i><span>NS-Import</span>';
   importButton.addEventListener(
     "click",
     /** Handle the user event while handle inject foundry export button v2. */ () => {
@@ -222,17 +212,6 @@ function injectFoundryExportButtonV2(app, element) {
     header.prepend(exportButton);
   }
   exportButton.insertAdjacentElement("afterend", importButton);
-  if (getActorCharacterId(actor)) {
-    const duplicateButton = document.createElement("button");
-    duplicateButton.type = "button";
-    duplicateButton.classList.add("header-control", "netherscrolls-duplicate-button");
-    duplicateButton.title = "Create a duplicate";
-    duplicateButton.innerHTML = '<i class="fas fa-copy"></i><span>Create a duplicate</span>';
-    duplicateButton.addEventListener("click", () => {
-      importActorFromNetherscrolls(actor, { createDuplicate: true }).catch(() => {});
-    });
-    importButton.insertAdjacentElement("afterend", duplicateButton);
-  }
 }
 
 export {

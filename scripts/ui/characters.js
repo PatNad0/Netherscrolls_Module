@@ -15,15 +15,28 @@ import { MODULE_ID } from "../core/constants.js";
 import { debugNetherscrollsCharacterImport, getNetherscrollsApiKey } from "../core/settings.js";
 import { toNumber, toNumberOrNull } from "../core/utils.js";
 import { normalizeNetherscrollsReferenceValue } from "../data/references.js";
+import { exportNetherscrollsCompanionActor } from "../export/companions.js";
 import { exportNetherscrollsCampaignActors } from "../export/transfer.js";
-import { findNetherscrollsActorByCharacterId } from "../foundry/actors.js";
+import {
+  findNetherscrollsActorByCharacterId,
+  findNetherscrollsCompanionActor,
+} from "../foundry/actors.js";
 import {
   findOrCreateNetherscrollsCharacterFolder,
   hydrateNetherscrollsImportedCharacter,
   importNetherscrollsCampaignCharacter,
+  importNetherscrollsCampaignCompanions,
 } from "../import/character.js";
 import { formatNetherscrollsCompanionImportResult } from "../import/companions.js";
 import { getNetherscrollsCompendiumReadiness } from "../import/library.js";
+import {
+  buildNetherscrollsCompanionRows,
+  getNetherscrollsCharacterCheckboxes,
+  getNetherscrollsCharacterSelection,
+  refreshNetherscrollsSelectAll,
+  restoreNetherscrollsCharacterSelection,
+  syncNetherscrollsCompanionCheckboxes,
+} from "./character-companions.js";
 import { openNetherscrollsCharacterImportProgress } from "./import-progress.js";
 
 const netherscrollsCharacterImportState = new WeakMap();
@@ -61,12 +74,12 @@ function activateNetherscrollsCharacterImportListeners(root) {
     "change",
     /** Handle the user event while handle activate character import listeners. */ (event) => {
       if (event.target?.matches?.("[data-ns-select-all]")) {
-        panel.querySelectorAll('[name="characterIds"]:not(:disabled)').forEach(
-          /** Process each entry while handle activate character import listeners. */ (input) => {
-            input.checked = event.target.checked;
-          }
-        );
+        for (const input of getNetherscrollsCharacterCheckboxes(panel))
+          input.checked = event.target.checked;
+      } else if (event.target?.matches?.('[name="characterIds"]')) {
+        syncNetherscrollsCompanionCheckboxes(panel, event.target);
       }
+      refreshNetherscrollsSelectAll(panel);
     }
   );
   root?.querySelector?.('[data-ns-character-action="import-selected"]')?.addEventListener(
@@ -74,18 +87,9 @@ function activateNetherscrollsCharacterImportListeners(root) {
     /** Handle the user event while handle activate character import listeners. */ async (
       event
     ) => {
-      const selectedIds = Array.from(panel.querySelectorAll('[name="characterIds"]:checked')).map(
-        /** Transform each entry while handle activate character import listeners. */
-        (input) => input.value
-      );
-      const selected = selectedIds
-        .map(
-          /** Transform each entry while handle activate character import listeners. */ (id) =>
-            state.charactersById.get(id)
-        )
-        .filter(Boolean);
+      const selected = getNetherscrollsCharacterSelection(panel, state.charactersById.values());
       if (!selected.length) {
-        ui?.notifications?.warn?.("Select at least one character to import.");
+        ui?.notifications?.warn?.("Select at least one character or companion to import.");
         return;
       }
 
@@ -93,13 +97,17 @@ function activateNetherscrollsCharacterImportListeners(root) {
       const originalHtml = button.innerHTML;
       button.disabled = true;
       button.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing…';
-      const progress = openNetherscrollsCharacterImportProgress(selected);
+      const progress = openNetherscrollsCharacterImportProgress(selected, {
+        noun: selected.every(/** Characters only. */ (entry) => entry.includeCharacter)
+          ? "characters"
+          : "entries",
+      });
       try {
         await importNetherscrollsSelectedCampaignCharacters(root, selected, { progress });
       } catch (err) {
         console.error(`${MODULE_ID} | Character import failed.`, err);
         progress.fail(err);
-        ui?.notifications?.error?.(`Foundry Import failed: ${err?.message ?? err}`);
+        ui?.notifications?.error?.(`NS-Import failed: ${err?.message ?? err}`);
         setNetherscrollsCharacterImportMessage(root, `Import failed: ${err?.message ?? err}`, {
           error: true,
         });
@@ -115,29 +123,40 @@ function activateNetherscrollsCharacterImportListeners(root) {
       event
     ) => {
       const campaignId = normalizeNetherscrollsReferenceValue(campaignSelect?.value);
-      const selectedIds = Array.from(panel.querySelectorAll('[name="characterIds"]:checked')).map(
-        /** Transform each entry while handle activate character import listeners. */
-        (input) => input.value
-      );
+      const selected = getNetherscrollsCharacterSelection(panel, state.charactersById.values());
       if (!campaignId) {
         ui?.notifications?.warn?.("Choose a campaign first.");
         return;
       }
-      if (!selectedIds.length) {
-        ui?.notifications?.warn?.("Select at least one character to send.");
+      if (!selected.length) {
+        ui?.notifications?.warn?.("Select at least one character or companion to send.");
         return;
       }
-      const actors = selectedIds
+      const selectedCharacters = selected.filter(
+        /** Keep the ticked characters. */ (entry) => entry.includeCharacter
+      );
+      // Companions ticked without their character are sent on their own.
+      const companionIds = selected.flatMap(
+        /** Read companion-only entries. */ (entry) =>
+          entry.includeCharacter ? [] : [...entry.companionIds]
+      );
+      const companionActors = companionIds
         .map(
-          /** Transform each entry while handle activate character import listeners. */ (
-            characterId
-          ) => ({
-            actor: findNetherscrollsActorByCharacterId(
-              characterId,
-              state.charactersById.get(characterId)?.name,
-              { guildId: state.guildId }
-            ),
-            characterId,
+          /** Find the companion's Actor. */ (companionId) =>
+            findNetherscrollsCompanionActor(companionId, { guildId: state.guildId })
+        )
+        .filter(Boolean);
+      const actors = selectedCharacters
+        .map(
+          /** Transform each entry while handle activate character import listeners. */ ({
+            character,
+            companionIds: pickedCompanionIds,
+          }) => ({
+            actor: findNetherscrollsActorByCharacterId(character.id, character.name, {
+              guildId: state.guildId,
+            }),
+            characterId: character.id,
+            companionIds: pickedCompanionIds,
           })
         )
         .filter(
@@ -145,9 +164,9 @@ function activateNetherscrollsCharacterImportListeners(root) {
             entry
           ) => entry.actor
         );
-      if (!actors.length) {
+      if (!actors.length && !companionActors.length) {
         ui?.notifications?.warn?.(
-          "None of the selected characters are in Foundry yet. Import them first."
+          "Nothing you selected is in Foundry yet. Import it first."
         );
         return;
       }
@@ -157,9 +176,22 @@ function activateNetherscrollsCharacterImportListeners(root) {
       button.disabled = true;
       button.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending…';
       try {
-        const result = await exportNetherscrollsCampaignActors(campaignId, actors, {
-          guildId: state.guildId,
-        });
+        const result = actors.length
+          ? await exportNetherscrollsCampaignActors(campaignId, actors, {
+              guildId: state.guildId,
+            })
+          : { succeeded: [], failed: [] };
+        for (const companion of companionActors) {
+          try {
+            // Null means it could not be sent, and the reason was already shown.
+            if (await exportNetherscrollsCompanionActor(companion))
+              result.succeeded.push({ actor: companion });
+            else
+              result.failed.push({ actor: companion, error: { message: "It was not sent." } });
+          } catch (error) {
+            result.failed.push({ actor: companion, error });
+          }
+        }
         const list = root.querySelector("[data-ns-character-list]");
         if (list)
           renderNetherscrollsCampaignCharacterList(
@@ -167,7 +199,10 @@ function activateNetherscrollsCharacterImportListeners(root) {
             Array.from(state.charactersById.values()),
             { guildId: state.guildId }
           );
-        const skipped = selectedIds.length - actors.length;
+        const skipped =
+          selectedCharacters.length -
+          actors.length +
+          (companionIds.length - companionActors.length);
         const summary = [
           `Sent to Netherscrolls: ${result.succeeded.length}`,
           result.failed.length ? `failed: ${result.failed.length}` : null,
@@ -188,7 +223,7 @@ function activateNetherscrollsCharacterImportListeners(root) {
         else ui?.notifications?.info?.(message);
       } catch (err) {
         console.error(`${MODULE_ID} | Campaign Foundry Export failed.`, err);
-        ui?.notifications?.error?.(`Campaign Foundry Export failed: ${err?.message ?? err}`);
+        ui?.notifications?.error?.(`Campaign NS-Export failed: ${err?.message ?? err}`);
         setNetherscrollsCharacterImportMessage(root, `Sending failed: ${err?.message ?? err}`, {
           error: true,
         });
@@ -324,7 +359,7 @@ async function loadNetherscrollsCampaignCharactersIntoForm(root, campaignId) {
     setNetherscrollsCharacterImportMessage(
       root,
       characters.length
-        ? "Tick characters, then import them into Foundry or send their Foundry sheets back to Netherscrolls."
+        ? "Tick characters or companions, then import them into Foundry or send their Foundry sheets back to Netherscrolls."
         : "This campaign has no characters yet."
     );
   } catch (err) {
@@ -348,8 +383,8 @@ function renderNetherscrollsCampaignCharacterList(root, characters, { guildId = 
   const selectAll = document.createElement("input");
   selectAll.type = "checkbox";
   selectAll.dataset.nsSelectAll = "true";
-  selectAll.setAttribute("aria-label", "Select every character");
-  selectAll.title = "Select every character";
+  selectAll.setAttribute("aria-label", "Select all characters and companions");
+  selectAll.title = "Select all characters and companions";
   selectAllCell.appendChild(selectAll);
   headerRow.appendChild(selectAllCell);
   for (const label of ["Character", "In Foundry"]) {
@@ -392,7 +427,7 @@ function renderNetherscrollsCampaignCharacterList(root, characters, { guildId = 
       ? `Importing updates the Foundry actor "${existing.name}". Sending writes it back to Netherscrolls.`
       : "Importing creates a new Foundry actor.";
     row.append(selectCell, nameCell, statusCell);
-    tbody.appendChild(row);
+    tbody.append(row, ...buildNetherscrollsCompanionRows(importedCharacter, { guildId }));
   }
   table.append(thead, tbody);
   root.appendChild(table);
@@ -425,7 +460,10 @@ function setNetherscrollsCharacterImportMessage(root, message, { error = false }
   element.classList.toggle("is-error", Boolean(error));
 }
 
-/** Keep character progress and recoverable failures visible while processing the selected rows. */
+/**
+ * Keep character progress and recoverable failures visible while processing the selected rows.
+ * `selected` holds the entries of getNetherscrollsCharacterSelection.
+ */
 async function importNetherscrollsSelectedCampaignCharacters(
   root,
   selected,
@@ -455,8 +493,9 @@ async function importNetherscrollsSelectedCampaignCharacters(
   });
 
   const results = [];
-  for (const [index, selectedCharacter] of selected.entries()) {
-    const progressLabel = `Character ${index + 1} of ${selected.length}: ${selectedCharacter?.name ?? "Unnamed Character"}`;
+  for (const [index, entry] of selected.entries()) {
+    const { character: selectedCharacter, companionIds, includeCharacter } = entry;
+    const progressLabel = `${includeCharacter ? "Character" : "Companion"} ${index + 1} of ${selected.length}: ${entry.name ?? "Unnamed Character"}`;
     progress?.start(index);
     try {
       setNetherscrollsCharacterImportMessage(
@@ -478,13 +517,23 @@ async function importNetherscrollsSelectedCampaignCharacters(
         name: importedCharacter.name,
         characterPayloadKeys: Object.keys(importedCharacter.character ?? {}),
       });
-      const result = await importNetherscrollsCampaignCharacter(importedCharacter, folder, {
+      const importEntry = includeCharacter
+        ? importNetherscrollsCampaignCharacter
+        : importNetherscrollsCampaignCompanions;
+      const result = await importEntry(importedCharacter, folder, {
+        companionIds,
         onProgress: /** Handle progress. */ (stage) => {
           setNetherscrollsCharacterImportMessage(root, `${progressLabel} — ${stage}`);
           progress?.stage(index, stage);
           console.info(`${MODULE_ID} | Foundry Import | ${progressLabel} — ${stage}`);
         },
       });
+      if (!includeCharacter && result.companions.failed.length)
+        throw new Error(
+          result.companions.failed
+            .map(/** Describe one failure. */ ({ name, error }) => `${name}: ${error}`)
+            .join("; ")
+        );
       console.info(`${MODULE_ID} | Foundry Import | ${progressLabel} — done`);
       debugNetherscrollsCharacterImport("Character import completed.", {
         characterId: importedCharacter.id,
@@ -497,6 +546,7 @@ async function importNetherscrollsSelectedCampaignCharacters(
       });
       results.push({
         ...result,
+        entry,
         characterId: importedCharacter.id,
         name: importedCharacter.name,
         ok: true,
@@ -520,8 +570,9 @@ async function importNetherscrollsSelectedCampaignCharacters(
         err
       );
       results.push({
+        entry,
         characterId: selectedCharacter?.id,
-        name: selectedCharacter?.name ?? "Unnamed Character",
+        name: entry.name ?? "Unnamed Character",
         ok: false,
         error: err?.message ?? String(err),
       });
@@ -532,12 +583,12 @@ async function importNetherscrollsSelectedCampaignCharacters(
   const created = results.filter(
     /** Keep entries that satisfy the condition while import selected campaign characters. */ (
       result
-    ) => result.ok && result.created
+    ) => result.ok && result.entry.includeCharacter && result.created
   ).length;
   const updated = results.filter(
     /** Keep entries that satisfy the condition while import selected campaign characters. */ (
       result
-    ) => result.ok && !result.created
+    ) => result.ok && result.entry.includeCharacter && !result.created
   ).length;
   const failed = results.filter(
     /** Keep entries that satisfy the condition while import selected campaign characters. */ (
@@ -565,7 +616,9 @@ async function importNetherscrollsSelectedCampaignCharacters(
     )
   );
   const message = [
-    `Netherscrolls characters: ${created} created, ${updated} updated`,
+    selected.some(/** Any ticked character. */ (entry) => entry.includeCharacter)
+      ? `Netherscrolls characters: ${created} created, ${updated} updated`
+      : null,
     companions,
     fetched ? `${fetched} linked content record${fetched === 1 ? "" : "s"} refreshed` : null,
     failed.length ? `${failed.length} failed` : null,
@@ -587,16 +640,9 @@ async function importNetherscrollsSelectedCampaignCharacters(
     renderNetherscrollsCampaignCharacterList(list, Array.from(state.charactersById.values()), {
       guildId: state.guildId,
     });
-    const failedIds = new Set(
-      failed.map(
-        /** Transform each entry while import selected campaign characters. */ (result) =>
-          String(result.characterId ?? "")
-      )
-    );
-    list.querySelectorAll?.('[name="characterIds"]').forEach(
-      /** Process each entry while import selected campaign characters. */ (input) => {
-        input.checked = failedIds.has(String(input.value));
-      }
+    restoreNetherscrollsCharacterSelection(
+      list,
+      failed.map(/** Read the failed entry. */ (result) => result.entry)
     );
   }
 }

@@ -2,14 +2,20 @@
 import "./ns-effects.js";
 import { createNativeFeatureFormulas } from "./features/formulas.js";
 import { createNativeFeatureActivities } from "./features/activities.js";
+import { createNativeFeatureTransformations } from "./features/transformations.js";
 import { createNativeFeatureTranslation } from "./features/translation.js";
 import { createNativeFeatureResources } from "./features/resources.js";
 
 /** Assemble the existing public API while keeping each responsibility in its own private scope. */
 function initializeNetherscrollsFeatures() {
   const formulas = createNativeFeatureFormulas();
-  const activities = createNativeFeatureActivities(formulas);
-  const translation = createNativeFeatureTranslation({ ...formulas, ...activities });
+  const transformations = createNativeFeatureTransformations(formulas);
+  const activities = createNativeFeatureActivities({ ...formulas, ...transformations });
+  const translation = createNativeFeatureTranslation({
+    ...formulas,
+    ...activities,
+    ...transformations,
+  });
   const resources = createNativeFeatureResources({ ...formulas, ...activities });
 
   const { NS, definition, formula, maximum, pick, uses } = formulas;

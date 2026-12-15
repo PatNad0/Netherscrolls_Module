@@ -13,7 +13,10 @@ import {
   normalizeNetherscrollsPersistentImagePath,
 } from "./images.js";
 import { normalizeNetherscrollsReferenceValue } from "./references.js";
-import { normalizeNetherscrollsActivityDamage } from "./item-fields.js";
+import {
+  normalizeNetherscrollsActivityDamage,
+  removeNetherscrollsRepeatedText,
+} from "./item-fields.js";
 
 // Top-level Actor fields the API omits and that the importing world decides.
 const NETHERSCROLLS_COMPANION_WORLD_FIELDS = [
@@ -469,6 +472,15 @@ function getNetherscrollsCompanionRemainingWarnings(warnings, calculation, name)
   );
 }
 
+/** The Netherscrolls id of a companion in a transfer's list (`{ companion, foundryActor }`). */
+function getNetherscrollsCompanionEntryId(entry) {
+  return normalizeNetherscrollsReferenceValue(
+    entry?.foundryActor?.flags?.netherscrolls?.companionId ??
+      entry?.companion?._id ??
+      entry?.companion?.id
+  );
+}
+
 /** Build the companion's NPC Actor data from one transfer entry, calculated from its owner. */
 function prepareNetherscrollsCompanionActorData(
   entry,
@@ -477,9 +489,7 @@ function prepareNetherscrollsCompanionActorData(
 ) {
   const companion = entry?.companion ?? {};
   const source = entry?.foundryActor;
-  const companionId = normalizeNetherscrollsReferenceValue(
-    source?.flags?.netherscrolls?.companionId ?? companion._id ?? companion.id
-  );
+  const companionId = getNetherscrollsCompanionEntryId(entry);
   if (!source || typeof source !== "object" || !companionId) return null;
 
   const data = duplicateNetherscrollsData(source);
@@ -536,7 +546,10 @@ function prepareNetherscrollsCompanionActorData(
     );
 
   const calculation = calculateNetherscrollsCompanionActorData(data, companion, owner);
-  for (const item of data.items) normalizeNetherscrollsActivityDamage(item);
+  for (const item of data.items) {
+    normalizeNetherscrollsActivityDamage(item);
+    removeNetherscrollsRepeatedText(item);
+  }
   const review = [
     ...getNetherscrollsCompanionRemainingWarnings(
       entry.conversionWarnings ?? data.flags.netherscrolls.conversionWarnings,
@@ -558,6 +571,7 @@ function prepareNetherscrollsCompanionActorData(
 }
 
 export {
+  getNetherscrollsCompanionEntryId,
   bindNetherscrollsCompanionFormula,
   getNetherscrollsCompanionOwnerSheet,
   prepareNetherscrollsCompanionActorData,

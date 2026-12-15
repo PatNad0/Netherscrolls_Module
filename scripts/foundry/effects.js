@@ -56,6 +56,18 @@ function getNetherscrollsEmbeddedEffectSources(value) {
     );
 }
 
+/**
+ * An effect's duration as [value, units]. Foundry 14 durations always carry `units`; reading
+ * `rounds` or `seconds` on them logs a deprecation, so only older data is read that way.
+ */
+function getNetherscrollsEffectDurationParts(duration) {
+  if (duration?.units != null) return [duration.value ?? null, duration.units];
+  return [
+    duration?.value ?? duration?.rounds ?? duration?.seconds ?? null,
+    duration?.rounds ? "rounds" : "seconds",
+  ];
+}
+
 /** Retrieve embedded effect signatures. */
 function getNetherscrollsEmbeddedEffectSignatures(value) {
   return getNetherscrollsEmbeddedEffectSources(value)
@@ -68,8 +80,7 @@ function getNetherscrollsEmbeddedEffectSignatures(value) {
           description: effect.description ?? "",
           conditions: effect.system?.conditions || "{}",
           duration: [
-            effect.duration?.value ?? effect.duration?.rounds ?? effect.duration?.seconds ?? null,
-            effect.duration?.units ?? (effect.duration?.rounds ? "rounds" : "seconds"),
+            ...getNetherscrollsEffectDurationParts(effect.duration),
             effect.duration?.expiry ?? (effect.duration?.value != null && globalThis.game?.release?.generation >= 14 ? "turnStart" : null),
           ],
           disabled: Boolean(effect.disabled),

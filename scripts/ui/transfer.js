@@ -613,7 +613,7 @@ async function submitNetherscrollsImportSettings(formData) {
       isImportTypeSelected(formData, type.key)
   );
   if (!selectedTypes.length) {
-    ui?.notifications?.warn?.("Select at least one Foundry Import content type.");
+    ui?.notifications?.warn?.("Select at least one NS-Import content type.");
     return { importedAny: false };
   }
 
@@ -645,7 +645,7 @@ async function submitNetherscrollsImportSettings(formData) {
           type.label.toLowerCase()
       )
       .join(", ");
-    ui?.notifications?.warn?.(`Foundry Import endpoint not configured for: ${labels}.`);
+    ui?.notifications?.warn?.(`NS-Import endpoint not configured for: ${labels}.`);
   }
 
   const progress = requests.length ? openNetherscrollsLibraryImportProgress(requests) : null;

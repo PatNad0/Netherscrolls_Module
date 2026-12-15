@@ -7,6 +7,7 @@ import { MODULE_ID, SETTINGS } from "./constants.js";
 import { registerNetherscrollsSettings } from "./registration.js";
 import { getNetherscrollsApiKey } from "./settings.js";
 import { registerNetherscrollsLanguages } from "../data/languages.js";
+import { registerNetherscrollsTools } from "../data/proficiencies.js";
 import {
   applyNetherscrollsImportPackBanners,
   markNetherscrollsPackTitles,
@@ -20,7 +21,13 @@ import {
   toggleNetherscrollsImportQueuePolling,
 } from "../import/queue.js";
 import { initChatNumberActionHandlers } from "../ui/chat-actions.js";
+import {
+  activateNetherscrollsCompanionsTab,
+  installNetherscrollsCompanionsTab,
+  refreshNetherscrollsCompanionsTab,
+} from "../ui/companions-tab.js";
 import { initEnhanceDialogInputHandlers } from "../ui/enhance-dialog.js";
+import { registerNetherscrollsTextEnrichers } from "../ui/enrichers.js";
 import {
   injectFoundryExportButtonV1,
   injectFoundryExportButtonV2,
@@ -34,8 +41,10 @@ function registerNetherscrollsHooks() {
   if (hooksRegistered) return;
   hooksRegistered = true;
   Hooks.once("init", registerNetherscrollsSettings);
-  // After every module's init, so languages another module defines are not added twice.
+  Hooks.once("init", registerNetherscrollsTextEnrichers);
+  // After every module's init, so entries another module defines are not added twice.
   Hooks.once("setup", registerNetherscrollsLanguages);
+  Hooks.once("setup", registerNetherscrollsTools);
 
   Hooks.once("ready", onNetherscrollsReady);
 
@@ -71,7 +80,24 @@ function registerNetherscrollsHooks() {
     "renderActorSheetV2",
     /** Handle the registered event while register hooks. */ (app, html) => {
       injectFoundryExportButtonV2(app, html);
+      activateNetherscrollsCompanionsTab(html);
     }
+  );
+
+  Hooks.on(
+    "createActor",
+    /** Show a new companion on its character's sheet. */ (actor, options) =>
+      refreshNetherscrollsCompanionsTab(actor, options)
+  );
+  Hooks.on(
+    "updateActor",
+    /** Keep a companion's HP and AC current. */ (actor, _changes, options) =>
+      refreshNetherscrollsCompanionsTab(actor, options)
+  );
+  Hooks.on(
+    "deleteActor",
+    /** Remove a deleted companion from its character's sheet. */ (actor, options) =>
+      refreshNetherscrollsCompanionsTab(actor, options)
   );
 
   Hooks.on(
@@ -110,6 +136,7 @@ function registerNetherscrollsHooks() {
 async function onNetherscrollsReady() {
   await disableLegacyNetherscrollsImportQueuePolling();
   installNetherscrollsSpellbookSectionOrdering();
+  installNetherscrollsCompanionsTab();
   toggleRerollInitHook(game.settings.get(MODULE_ID, SETTINGS.rerollInit) === true);
   toggleNpcDeathSaveHook(game.settings.get(MODULE_ID, SETTINGS.npcDeathSave) === true);
   initEnhanceDialogInputHandlers();

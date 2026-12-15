@@ -29,6 +29,10 @@ import {
 } from "../core/utils.js";
 import { getActorCharacterId, normalizeNetherscrollsReferenceValue } from "../data/references.js";
 import {
+  getNetherscrollsTransformedActorMessage,
+  isNetherscrollsTransformedActor,
+} from "../data/transformations.js";
+import {
   applyNetherscrollsCompanionExportVersions,
   attachNetherscrollsCompanionExports,
 } from "./companions.js";
@@ -46,9 +50,16 @@ import {
   importNetherscrollsCampaignCharacter,
 } from "../import/character.js";
 
+/** Refuse a transformed Actor: its scores, items, and artwork are the monster's. */
+function isNetherscrollsTransferBlockedByForm(actor) {
+  if (!isNetherscrollsTransformedActor(actor)) return false;
+  ui?.notifications?.warn?.(getNetherscrollsTransformedActorMessage(actor));
+  return true;
+}
+
 /** Export actor to. */
 async function exportActorToNetherscrolls(actor) {
-  if (!actor) return;
+  if (!actor || isNetherscrollsTransferBlockedByForm(actor)) return;
   const actorName = toTrimmedStringOrNull(actor.name) ?? "your character";
   if (!getNetherscrollsApiKey()) {
     ui?.notifications?.warn?.("Netherscrolls API Key is missing. Set it in Module Settings.");
@@ -59,7 +70,7 @@ async function exportActorToNetherscrolls(actor) {
   try {
     guildId = await resolveNetherscrollsActorGuildId(actor);
   } catch (err) {
-    ui?.notifications?.warn?.(`Foundry Export: ${err?.message ?? err}`);
+    ui?.notifications?.warn?.(`NS-Export: ${err?.message ?? err}`);
     throw err;
   }
   const guildName = getNetherscrollsGuildName(guildId);
@@ -98,7 +109,7 @@ async function exportActorToNetherscrolls(actor) {
   } catch (err) {
     console.error(`${MODULE_ID} | Foundry Export could not prepare its images.`, err);
     ui?.notifications?.error?.(
-      `Foundry Export could not prepare its images: ${err?.message ?? err}`
+      `NS-Export could not prepare its images: ${err?.message ?? err}`
     );
     throw err;
   }
@@ -118,6 +129,7 @@ async function exportActorToNetherscrolls(actor) {
 
 /** Import actor from. */
 async function importActorFromNetherscrolls(actor, { createDuplicate = false } = {}) {
+  if (isNetherscrollsTransferBlockedByForm(actor)) return null;
   const characterId = getActorCharacterId(actor);
   if (!characterId) {
     ui?.notifications?.warn?.("This Actor is not linked to a Netherscrolls character.");
@@ -129,7 +141,7 @@ async function importActorFromNetherscrolls(actor, { createDuplicate = false } =
   }
 
   try {
-    ui?.notifications?.info?.(`Foundry Import: locating ${actor.name ?? "character"}...`);
+    ui?.notifications?.info?.(`NS-Import: locating ${actor.name ?? "character"}...`);
     // The character lives in the guild the Actor came from.
     const guildId = await resolveNetherscrollsActorGuildId(actor);
     const resolved = await findNetherscrollsCampaignCharacterById(characterId, {
@@ -151,12 +163,12 @@ async function importActorFromNetherscrolls(actor, { createDuplicate = false } =
     });
     console.info(`${MODULE_ID} | Foundry Import | ${actor.name ?? "Character"} — done`);
     ui?.notifications?.info?.(
-      `Foundry Import succeeded: ${result.actor.name}`
+      `NS-Import succeeded: ${result.actor.name}`
     );
     return result;
   } catch (err) {
     console.error(`${MODULE_ID} | Foundry Import failed.`, err);
-    ui?.notifications?.error?.(`Foundry Import failed: ${err?.message ?? err}`);
+    ui?.notifications?.error?.(`NS-Import failed: ${err?.message ?? err}`);
     throw err;
   }
 }
@@ -284,7 +296,7 @@ async function sendFoundryActorExport(actor, payload = null, { guildId = undefin
     return data;
   } catch (err) {
     console.error(`${MODULE_ID} | Foundry Export failed.`, err);
-    ui?.notifications?.error?.(`Foundry Export failed: ${err?.message ?? err}`);
+    ui?.notifications?.error?.(`NS-Export failed: ${err?.message ?? err}`);
     throw err;
   }
 }
@@ -317,6 +329,18 @@ async function exportNetherscrollsCampaignActors(
             `${actor.name}: this Actor is already linked to another Netherscrolls character.`
           );
         }
+        if (isNetherscrollsTransformedActor(actor)) {
+          nonRetryableFailures.push({
+            actor,
+            originalIndex,
+            characterId,
+            error: {
+              code: "NETHERSCROLLS_ACTOR_TRANSFORMED",
+              message: getNetherscrollsTransformedActorMessage(actor),
+            },
+          });
+          return null;
+        }
         // An Actor from another guild must never be written into this guild.
         const actorGuildId = getActorNetherscrollsGuildId(actor);
         if (requestGuildId && actorGuildId && actorGuildId !== requestGuildId) {
@@ -336,6 +360,7 @@ async function exportNetherscrollsCampaignActors(
           actor,
           originalIndex,
           characterId,
+          companionIds: descriptor?.companionIds ?? null,
           syncToken: normalizeNetherscrollsReferenceValue(descriptor?.syncToken),
         };
       }
@@ -363,7 +388,10 @@ async function exportNetherscrollsCampaignActors(
       // Target the selected campaign character without persisting a local
       // link until the API has confirmed a successful export.
       if (entry.characterId) entry.payload.characterId = entry.characterId;
-      attachNetherscrollsCompanionExports(entry.payload, entry.actor, { guildId: requestGuildId });
+      attachNetherscrollsCompanionExports(entry.payload, entry.actor, {
+        companionIds: entry.companionIds,
+        guildId: requestGuildId,
+      });
       characters.push(entry.payload);
       await yieldNetherscrollsMainThread();
     }
@@ -435,12 +463,14 @@ async function exportNetherscrollsCampaignActors(
         actor,
         originalIndex,
         characterId,
+        companionIds,
         syncToken,
         payload,
       }) => ({
         actor,
         originalIndex,
         characterId,
+        companionIds,
         syncToken,
         payload,
       })

@@ -459,6 +459,12 @@
   text-align: center;
 }
 
+/* In the dark theme an unticked box has nearly the same color as the table: draw its outline. */
+.ns-character-table input[type="checkbox"]:not(:checked, :indeterminate, :disabled) {
+  --checkbox-background-color: color-mix(in srgb, currentColor 65%, transparent);
+  --checkbox-font-weight: 400;
+}
+
 .ns-character-table tr:last-child td {
   border-bottom: 0;
 }
@@ -880,4 +886,76 @@
   .ns-grouped-feature .ns-feature-choice-card {
     padding: 0.5em;
   }
+}
+
+enriched-content[enricher="netherscrolls-embed"]:has(> .netherscrolls-embed) {
+  display: block;
+}
+
+.netherscrolls-fetch-monster {
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+/* Companions of a character, in the transfer window's list. */
+.ns-character-table .ns-companion-row td:nth-child(2) {
+  padding-inline-start: 1.75rem;
+}
+
+.ns-character-table .ns-companion-row td label {
+  font-weight: 400;
+}
+
+/* Companions tab of the character sheet. */
+.ns-companion-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.5rem;
+  list-style: none;
+}
+
+.ns-companion-card {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 6px;
+  cursor: grab;
+}
+
+.ns-companion-card img {
+  flex: 0 0 3rem;
+  width: 3rem;
+  height: 3rem;
+  border: 0;
+  border-radius: 4px;
+  object-fit: cover;
+  object-position: top;
+}
+
+.ns-companion-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ns-companion-info strong {
+  overflow-wrap: anywhere;
+}
+
+.ns-companion-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.9em;
+}
+
+.ns-companion-card button {
+  flex: none;
+  width: auto;
 }

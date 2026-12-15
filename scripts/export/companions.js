@@ -32,17 +32,29 @@ const NETHERSCROLLS_COMPANION_REIMPORT_ERRORS = new Set([
   "FOUNDRY_COMPANION_FEATURE_MISSING",
 ]);
 
-/** Add the character's linked companion Actors beside its `actor` in an export envelope. */
-function attachNetherscrollsCompanionExports(payload, actor, { guildId = undefined } = {}) {
+/**
+ * Add the character's linked companion Actors beside its `actor` in an export envelope. With
+ * `companionIds`, only the companions picked in the transfer window are sent.
+ */
+function attachNetherscrollsCompanionExports(
+  payload,
+  actor,
+  { companionIds = null, guildId = undefined } = {}
+) {
   if (!payload || typeof payload !== "object") return payload;
   const characterId = normalizeNetherscrollsReferenceValue(
     getActorCharacterId(actor) ?? payload.characterId
   );
   const companions = characterId
-    ? getNetherscrollsCharacterCompanionActors(characterId, { guildId }).map(
-        /** Send the Actor with its Netherscrolls flags. */ (companion) =>
-          duplicateNetherscrollsDocumentData(companion)
-      )
+    ? getNetherscrollsCharacterCompanionActors(characterId, { guildId })
+        .filter(
+          /** Keep the picked companions. */ (companion) =>
+            !companionIds || companionIds.has(getActorCompanionId(companion))
+        )
+        .map(
+          /** Send the Actor with its Netherscrolls flags. */ (companion) =>
+            duplicateNetherscrollsDocumentData(companion)
+        )
     : [];
   if (companions.length) payload.companions = companions;
   else delete payload.companions;
@@ -137,7 +149,7 @@ async function exportNetherscrollsCompanionActor(actor) {
   } catch (err) {
     console.error(`${MODULE_ID} | Companion Foundry Export failed.`, err);
     ui?.notifications?.error?.(
-      `Foundry Export of ${name} failed: ${describeNetherscrollsCompanionExportError(err, owner?.name)}`
+      `NS-Export of ${name} failed: ${describeNetherscrollsCompanionExportError(err, owner?.name)}`
     );
     throw err;
   }

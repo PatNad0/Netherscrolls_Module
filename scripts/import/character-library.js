@@ -334,6 +334,9 @@ async function importMissingNetherscrollsCharacterDocuments(
   return importedCount;
 }
 
+// Raise it when a converter fix must reach unchanged rows before the next module version.
+const NETHERSCROLLS_CONVERTER_REVISION = 4;
+
 /**
  * Identify what a library document was converted from. The module, system, and Foundry versions are
  * part of it, so a converter fix in a new release also reaches rows that did not change.
@@ -342,6 +345,7 @@ function buildNetherscrollsImportStamp(row) {
   const content = JSON.stringify(row);
   return [
     game.modules?.get?.(MODULE_ID)?.version,
+    NETHERSCROLLS_CONVERTER_REVISION,
     game.system?.version,
     game.release?.generation,
     content.length,

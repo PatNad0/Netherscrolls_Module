@@ -233,7 +233,7 @@ function buildNetherscrollsBaseActivity(source, type, inferred) {
       },
     },
     description: {
-      chatFlavor: inferNetherscrollsChatFlavor(inferred.text),
+      chatFlavor: "",
     },
     duration: {
       value: duration.value ?? "",
@@ -287,12 +287,6 @@ function buildNetherscrollsSaveActivityDamage(damage, text) {
 /** Infer on save. */
 function inferNetherscrollsOnSave(text) {
   return /\bhalf (?:as much )?damage\b|\btakes? half\b/i.test(String(text ?? "")) ? "half" : "none";
-}
-
-/** Infer chat flavor. */
-function inferNetherscrollsChatFlavor(text) {
-  const match = /\bhas no effect on ([^.]+)\./i.exec(String(text ?? ""));
-  return match ? `Restriction: Unaffected: ${match[1]}` : "";
 }
 
 /** Build activity id. */
