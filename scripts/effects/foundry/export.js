@@ -22,6 +22,7 @@ function createFoundryEffectExport({
     if (!nativeFlags(actor) || typeof actor.toObject !== "function") return {};
     const raw = actor.toObject();
     const character = sourceCharacter({
+      _id: raw._id,
       flags: raw.flags,
       system: raw.system,
       _source: raw,

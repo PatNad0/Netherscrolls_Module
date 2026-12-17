@@ -17,6 +17,7 @@ import {
 } from "../core/constants.js";
 import { getNetherscrollsApiKey } from "../core/settings.js";
 import { getNetherscrollsApiRows, toTrimmedStringOrNull } from "../core/utils.js";
+import { getNetherscrollsEncumbranceRule } from "../data/encumbrance.js";
 import { normalizeNetherscrollsReferenceValue } from "../data/references.js";
 
 /** Reuse in-flight requests within one scope and remember an unambiguous campaign for queue polling. */
@@ -58,7 +59,11 @@ async function fetchNetherscrollsCampaigns({ force = false, guildId = undefined 
           const detail = toTrimmedStringOrNull(
             campaign?.system ?? campaign?.description ?? campaign?.code
           );
-          return { id, label: detail ? `${name} — ${detail}` : name };
+          return {
+            id,
+            label: detail ? `${name} — ${detail}` : name,
+            encumbrance: getNetherscrollsEncumbranceRule(campaign),
+          };
         }
       )
       .filter(Boolean)
@@ -82,6 +87,17 @@ async function fetchNetherscrollsCampaigns({ force = false, guildId = undefined 
     if (netherscrollsCampaignCache.pending === pending) {
       netherscrollsCampaignCache.pending = null;
     }
+  }
+}
+
+async function fetchNetherscrollsEncumbranceRule(campaignId, guildId) {
+  if (!campaignId || !getNetherscrollsApiKey()) return undefined;
+  try {
+    const campaigns = await fetchNetherscrollsCampaigns({ guildId });
+    return campaigns.find((campaign) => campaign.id === campaignId)?.encumbrance;
+  } catch (error) {
+    console.warn(`${MODULE_ID} | Unable to refresh campaign encumbrance.`, error);
+    return undefined;
   }
 }
 
@@ -176,7 +192,8 @@ function normalizeNetherscrollsImportedCharacter(entry, { guildId = undefined } 
   const character = entry?.character;
   const foundryActor = entry?.foundryActor;
   const id = normalizeNetherscrollsReferenceValue(
-    character?._id ?? character?.id ?? foundryActor?.flags?.netherscrolls?.characterId
+    character?._id ?? character?.id ?? entry?.actorFlags?.characterId ??
+      foundryActor?.flags?.netherscrolls?.characterId
   );
   if (!id) return null;
   const name =
@@ -186,6 +203,7 @@ function normalizeNetherscrollsImportedCharacter(entry, { guildId = undefined } 
     id,
     name,
     character,
+    actorFlags: entry?.actorFlags,
     foundryActor,
     spellcasting: entry?.spellcasting,
     // The character's companions, each with its converted NPC Actor (docs/api/10-foundry.md).
@@ -198,6 +216,7 @@ function normalizeNetherscrollsImportedCharacter(entry, { guildId = undefined } 
 }
 
 export {
+  fetchNetherscrollsEncumbranceRule,
   acknowledgeNetherscrollsCampaignImport,
   fetchNetherscrollsCampaignCharacters,
   fetchNetherscrollsCampaignExports,

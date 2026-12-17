@@ -2,7 +2,7 @@
   "id": "netherscrolls-module",
   "title": "NS-Larloch",
   "description": "Netherscrolls website support.",
-  "version": "2.0.028",
+  "version": "2.0.030",
   "authors": [
     {
       "name": "Pat"
@@ -26,7 +26,8 @@
     "index.js"
   ],
   "styles": [
-    "styles/netherscrolls.css"
+    "styles/netherscrolls.css",
+    "styles/sheet-theme.css"
   ],
   "options": {
     "NS_API_KEY": ""

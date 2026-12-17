@@ -21,6 +21,9 @@ import {
   toggleNetherscrollsImportQueuePolling,
 } from "../import/queue.js";
 import { initChatNumberActionHandlers } from "../ui/chat-actions.js";
+import { renderNetherscrollsCounters } from "../ui/counters.js";
+import { renderNetherscrollsEncumbrance } from "../ui/encumbrance.js";
+import { renderNetherscrollsSheetTheme } from "../ui/sheet-theme.js";
 import {
   activateNetherscrollsCompanionsTab,
   installNetherscrollsCompanionsTab,
@@ -66,6 +69,9 @@ function registerNetherscrollsHooks() {
     "renderActorSheet",
     /** Handle the registered event while register hooks. */ (app, html) => {
       injectFoundryExportButtonV1(app, html);
+      renderNetherscrollsSheetTheme(app, html);
+      renderNetherscrollsCounters(app, html);
+      renderNetherscrollsEncumbrance(app, html);
     }
   );
 
@@ -80,6 +86,9 @@ function registerNetherscrollsHooks() {
     "renderActorSheetV2",
     /** Handle the registered event while register hooks. */ (app, html) => {
       injectFoundryExportButtonV2(app, html);
+      renderNetherscrollsSheetTheme(app, html);
+      renderNetherscrollsCounters(app, html);
+      renderNetherscrollsEncumbrance(app, html);
       activateNetherscrollsCompanionsTab(html);
     }
   );

@@ -10,6 +10,12 @@ import {
   toTrimmedStringOrNull,
 } from "../core/utils.js";
 import { getNetherscrollsFoundrySkillKey } from "../data/character.js";
+import {
+  getNetherscrollsCounterFlags,
+  getNetherscrollsMeaning,
+  getNetherscrollsRationCount,
+  isNetherscrollsRationStack,
+} from "../data/counters.js";
 import { isNetherscrollsImportedClassFeatureDocument } from "../data/class-features.js";
 import { normalizeNetherscrollsFeatType } from "../data/feats.js";
 import { prepareNetherscrollsFoundryExportItem } from "../data/items.js";
@@ -175,6 +181,10 @@ function buildFoundryExportPayload(actor) {
   }
 
   const sourceActor = actor.toObject();
+  const counters = getNetherscrollsCounterFlags({
+    meaning: getNetherscrollsMeaning(sourceActor),
+    rations: getNetherscrollsRationCount(sourceActor),
+  });
   const spellcasting = buildNetherscrollsSpellcastingExport(sourceActor);
   const transformedActor = actor.toObject(false);
   const preparedSystem = duplicateNetherscrollsData(
@@ -260,6 +270,7 @@ function buildFoundryExportPayload(actor) {
   const sourceFlags = duplicateNetherscrollsData(sourceActor?.flags ?? {});
   if (sourceFlags[MODULE_ID]) {
     delete sourceFlags[MODULE_ID].nativeCharacter;
+    delete sourceFlags[MODULE_ID].encumbranceRules;
     delete sourceFlags[MODULE_ID].nativeEffectState;
     delete sourceFlags[MODULE_ID].spellcasting;
   }
@@ -300,10 +311,7 @@ function buildFoundryExportPayload(actor) {
       (item) =>
         item?.flags?.[MODULE_ID]?.nativeCharacterResource !== true &&
         // Exported as the character's rations count; rations from another character are an Item.
-        !(
-          item?.flags?.[MODULE_ID]?.nativeRations === true &&
-          item.flags[MODULE_ID].characterId === characterId
-        ) &&
+        !isNetherscrollsRationStack(item, sourceActor) &&
         !isNetherscrollsExcludedExportFeature(item)
     )
     .map(
@@ -337,6 +345,19 @@ function buildFoundryExportPayload(actor) {
         : item.system.preparation?.prepared === true;
     item.system.preparation = { ...(item.system.preparation ?? {}), prepared };
   }
+  const state = effectRuntime?.exportState?.(actor) ?? {};
+  if (counters.rations != null) {
+    if (!state.currency) {
+      state.currency = {};
+      for (const coin of ["pp", "gp", "sp", "cp"]) {
+        const amount = sourceActor.system?.currency?.[coin];
+        if (amount != null) state.currency[coin] = amount;
+      }
+    }
+    state.currency.rations = counters.rations;
+  }
+  if (counters.meaning != null && sourceActor.flags?.[MODULE_ID]?.nativeCharacter?.meaningEnabled !== false)
+    state.meaning = counters.meaning;
   return {
     schemaVersion: 2,
     systemVersion: game.system?.version ?? sourceActor?._stats?.systemVersion,
@@ -349,6 +370,7 @@ function buildFoundryExportPayload(actor) {
         ...sourceFlags,
         netherscrolls: {
           ...(sourceActor?.flags?.netherscrolls ?? {}),
+          ...counters,
           ...(characterId ? { characterId } : {}),
         },
       },
@@ -369,7 +391,7 @@ function buildFoundryExportPayload(actor) {
       // shield and every effect itself. Without an explicit base the API would store
       // Foundry's calculated total, and that total would be counted again on the sheet.
       armorClass: getNetherscrollsExportArmorClassBase(actor),
-      ...(globalThis.NetherscrollsEffects.foundry?.exportState(actor) ?? {}),
+      ...state,
       ...(activeBonuses.length || sourceActor.flags?.[MODULE_ID]?.nativeCharacter
         ? { effects: activeBonuses, activeBonuses }
         : {}),

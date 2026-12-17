@@ -2,7 +2,7 @@
  * Persist service identifiers on Foundry documents after successful transfers.
  * Keep writes separate from the read-only identity helpers used by converters.
  */
-import { getActorNetherscrollsGuildId, normalizeNetherscrollsGuildId } from "../api/client.js";
+import { normalizeNetherscrollsGuildId } from "../api/client.js";
 import { MODULE_ID } from "../core/constants.js";
 import { duplicateNetherscrollsData, replaceNetherscrollsDeletionKeys } from "../core/utils.js";
 import { normalizeNetherscrollsReferenceValue } from "../data/references.js";
@@ -73,22 +73,24 @@ async function setNetherscrollsItemIdentifiers(
 
 // Links an Actor to its Netherscrolls character and, in guild mode, to the guild
 // that character lives in (flags.netherscrolls.guildId, a module-side convention).
-async function setActorCharacterId(actor, characterId, { guildId = undefined } = {}) {
+async function setActorCharacterId(actor, characterId, { guildId, counters = {}, disabled = false } = {}) {
   try {
     const canonicalId = normalizeNetherscrollsReferenceValue(characterId);
     if (!actor?.update || !canonicalId) return;
     const canonicalGuildId = guildId === undefined ? "" : normalizeNetherscrollsGuildId(guildId);
-    const current = normalizeNetherscrollsReferenceValue(actor?.flags?.netherscrolls?.characterId);
-    const currentGuildId = getActorNetherscrollsGuildId(actor);
-    if (current === canonicalId && (!canonicalGuildId || currentGuildId === canonicalGuildId))
-      return;
-    const flags = duplicateNetherscrollsData(actor?.flags ?? {});
-    flags.netherscrolls = {
-      ...(flags.netherscrolls ?? {}),
+    const saved = {
       characterId: canonicalId,
       ...(canonicalGuildId ? { guildId: canonicalGuildId } : {}),
+      ...counters,
     };
-    await actor.update({ flags }, { render: false });
+    const updates = {};
+    for (const [key, value] of Object.entries(saved)) {
+      if (actor.flags?.netherscrolls?.[key] !== value) updates[`flags.netherscrolls.${key}`] = value;
+    }
+    const character = actor.flags?.[MODULE_ID]?.nativeCharacter;
+    if (disabled && character && character.meaningEnabled !== false)
+      updates[`flags.${MODULE_ID}.nativeCharacter.meaningEnabled`] = false;
+    if (Object.keys(updates).length) await actor.update(updates, { render: false });
   } catch (err) {
     console.warn(`${MODULE_ID} | Unable to set actor flags.netherscrolls.characterId.`, err);
     throw err;

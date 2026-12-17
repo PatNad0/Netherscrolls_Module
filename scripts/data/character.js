@@ -11,6 +11,7 @@ import {
   toTrimmedStringOrNull,
 } from "../core/utils.js";
 import { NETHERSCROLLS_SKILL_LABELS, SKILL_KEY_TO_NAME } from "./catalogs.js";
+import { getNetherscrollsCounterFlags } from "./counters.js";
 import { normalizeNetherscrollsPersistentImagePath } from "./images.js";
 import { normalizeNetherscrollsCharacterLanguages } from "./languages.js";
 import { normalizeNetherscrollsCharacterProficiencies } from "./proficiencies.js";
@@ -18,7 +19,7 @@ import { normalizeNetherscrollsReferenceValue } from "./references.js";
 import { mergeNetherscrollsDefaults, normalizeNetherscrollsSaveAbility } from "./rules.js";
 
 /** Build a stable actor base before Foundry prepares derived values and applies effects. */
-function normalizeNetherscrollsCharacterActorCreationData(actorPayload, character = null) {
+function normalizeNetherscrollsCharacterActorCreationData(actorPayload, character = null, actorFlags = null) {
   if (!actorPayload || typeof actorPayload !== "object") return;
 
   const characterImage = toTrimmedStringOrNull(character?.ns_ImageLink);
@@ -38,6 +39,9 @@ function normalizeNetherscrollsCharacterActorCreationData(actorPayload, characte
       : {};
 
   applyNetherscrollsCharacterNativeActorData(actorPayload, character);
+  if (character) {
+    Object.assign(actorPayload.flags.netherscrolls, getNetherscrollsCounterFlags(actorFlags, character));
+  }
 
   const sizes = globalThis.CONFIG?.DND5E?.actorSizes ?? {};
   const sizeValue = actorPayload.system.traits.size;
@@ -154,8 +158,7 @@ function applyNetherscrollsCharacterNativeActorData(actorPayload, character = nu
     ...(actorPayload.flags[MODULE_ID] ?? {}),
     nativeCharacter,
     nativeEffectState: null,
-    // Export reads a missing rations Item as "all eaten" only when the import created one.
-    rationsImported: toNumber(character.currency?.rations, 0) > 0,
+    rationsImported: false,
   };
 
   const characterName = toTrimmedStringOrNull(character.name);

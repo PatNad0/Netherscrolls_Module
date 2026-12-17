@@ -1,3 +1,272 @@
+.dnd5e2.sheet.actor.character .tab[data-tab=inventory] .top {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  max-width: min(100%, calc(100vw - 3rem));
+}
+
+.dnd5e2.sheet.actor.character .tab[data-tab=inventory] .top > .encumbrance {
+  flex: 1 1 230px;
+  min-width: 0;
+  width: auto;
+  border-radius: 4px;
+}
+
+.dnd5e2.sheet.actor.character .tab[data-tab=inventory] .top > .encumbrance > .info,
+.dnd5e2.sheet.actor.character .tab[data-tab=inventory] .encumbrance:has(> .ns-load) > .meter,
+.dnd5e2.sheet.actor.character .tab[data-tab=inventory] .containers:not(:has(.container)) {
+  display: none;
+}
+
+.dnd5e2.sheet.actor.character .tab[data-tab=inventory] .containers {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  max-width: 100%;
+}
+
+.dnd5e2.sheet.actor.character .tab[data-tab=inventory] .containers .container {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  box-sizing: border-box;
+}
+
+.dnd5e2.sheet.actor.character .tab[data-tab=inventory] .containers .container a img {
+  width: 100%;
+}
+
+.dnd5e2.sheet.actor.character .tab[data-tab=inventory] .containers .container a .meter {
+  flex-basis: 4px;
+}
+
+.dnd5e2.sheet.actor.character .tab[data-tab=inventory] .containers .container .equipped {
+  width: 14px;
+  height: 14px;
+  font-size: 9px;
+}
+
+.ns-load {
+  --ns-load-color: #375c50;
+  font-size: 13px;
+}
+
+.ns-load[data-level="encumbered"] { --ns-load-color: #876020; }
+.ns-load[data-level="heavilyEncumbered"] { --ns-load-color: #984424; }
+.ns-load[data-level="overCapacity"] { --ns-load-color: #921f26; }
+
+.ns-load-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 12px;
+  padding: 5px 8px;
+  min-height: 28px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--ns-load-color) var(--ns-load-percent), #342e2e var(--ns-load-percent));
+  color: #fff;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ns-load-bar strong:empty { display: none; }
+
+.ns-load-penalty:not(:empty) {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  padding: 5px 8px;
+  line-height: 1.35;
+}
+
+@media (max-width: 480px) {
+  .dnd5e2.sheet.actor.character .tab[data-tab=inventory] .top > .encumbrance {
+    flex-basis: 100%;
+  }
+
+  .dnd5e2.sheet.actor.character .tab[data-tab=inventory] .containers .container {
+    width: 40px;
+    height: 40px;
+    flex-basis: 40px;
+  }
+}
+
+.dnd5e2 .currency.ns-counter-row {
+  container: ns-currency / inline-size;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 4fr);
+  align-items: center;
+  gap: 0 6%;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: min(100%, calc(100vw - 3rem));
+  padding-block: clamp(4px, min(1%, 1vw), 8px);
+  padding-inline: 4% 3%;
+  border: var(--dnd5e-border-gold);
+  border-radius: 8px;
+  background: var(--dnd5e-background-card);
+}
+
+.ns-counter-row :is(.ns-resources, .ns-coins) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-evenly;
+  align-items: center;
+  gap: 0.5rem 0.25rem;
+  min-width: 0;
+}
+
+.ns-counter-row label[hidden] {
+  display: none;
+}
+
+.ns-counter-row label:not([hidden]) {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(5px, 2cqi, 18px);
+  min-width: 0;
+  min-height: 26px;
+}
+
+.dnd5e2 section.currency.ns-counter-row label > :is(img, svg, i.currency) {
+  position: static;
+  flex: 0 0 auto;
+  width: clamp(18px, 4cqi, 29px);
+  height: auto;
+  aspect-ratio: 1;
+  border: 0;
+  pointer-events: none;
+}
+
+.theme-dark .ns-counter-row label > img {
+  filter: brightness(1.8);
+}
+
+.themed.theme-light .ns-counter-row label > img {
+  filter: none;
+}
+
+.ns-counter-row .ns-coins label > svg {
+  scale: 0.8;
+}
+
+.dnd5e2 section.currency.ns-counter-row label > input {
+  field-sizing: content;
+  width: auto;
+  min-width: 1.5ch;
+  height: 26px;
+  padding: 0;
+  text-align: center;
+  font: bold clamp(16px, 3cqi, 22px) "Times New Roman", serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--color-text-primary);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.dnd5e2 section.currency.ns-counter-row label > input:enabled:read-write:is(:hover, :focus) {
+  background: var(--dnd5e-background-5);
+  box-shadow: 0 1px 0 var(--color-text-secondary);
+}
+
+.dnd5e2 section.currency.ns-counter-row button[data-action="currency"]:not(.split-control) {
+  position: absolute;
+  inset: 2px 2px auto auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  transition: none;
+}
+
+@media (hover: hover) {
+  .ns-counter-row:not(:hover, :focus-within) button[data-action="currency"] {
+    opacity: 0;
+  }
+}
+
+@container ns-currency (min-width: 481px) and (max-width: 640px) {
+  .ns-counter-row .ns-coins label:not([hidden]) {
+    gap: 6px;
+  }
+
+  .dnd5e2 section.currency.ns-counter-row .ns-coins label > :is(svg, i.currency) {
+    width: 19px;
+  }
+}
+
+@container ns-currency (max-width: 480px) {
+  .ns-counter-row :is(.ns-resources, .ns-coins) {
+    grid-column: 1 / -1;
+    row-gap: 3px;
+  }
+
+  .ns-counter-row .ns-resources {
+    width: 54%;
+    justify-self: center;
+    margin-bottom: 3px;
+  }
+
+  .ns-counter-row label:not([hidden]) {
+    min-height: 24px;
+    gap: 4px;
+  }
+
+  .dnd5e2 section.currency.ns-counter-row label > :is(img, svg, i.currency) {
+    width: 18px;
+  }
+
+  .dnd5e2 section.currency.ns-counter-row label > input {
+    max-width: 100%;
+    height: 24px;
+  }
+}
+
+.application .window-header > button.header-control {
+  &.netherscrolls-export-button,
+  &.netherscrolls-import-button {
+    flex: none;
+    gap: 5px;
+    width: auto;
+    height: 24px;
+    min-height: 0;
+    padding: 0 9px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+
+    i {
+      margin: 0;
+      font-size: 11px;
+    }
+  }
+}
+
+.application:not(.minimized) .window-header:has(> .netherscrolls-export-button) > button.header-control.icon {
+  /* Font Awesome sizes the button itself, so the width has to come from the flex basis. */
+  flex: 0 0 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 7px;
+}
+
 .window-app .window-header .header-button.netherscrolls-export-button,
 .window-app .window-header .header-control.netherscrolls-export-button,
 .app .app-header .header-button.netherscrolls-export-button,

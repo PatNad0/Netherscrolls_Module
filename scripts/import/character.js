@@ -2,7 +2,10 @@
  * Apply one campaign character while preserving its Foundry identity.
  * Serialize work per character and complete required reconciliation before reporting success.
  */
-import { normalizeNetherscrollsImportedCharacter } from "../api/campaigns.js";
+import {
+  fetchNetherscrollsEncumbranceRule,
+  normalizeNetherscrollsImportedCharacter,
+} from "../api/campaigns.js";
 import { fetchNetherscrollsApiJson, getNetherscrollsRequestGuildId } from "../api/client.js";
 import {
   MODULE_ID,
@@ -29,7 +32,6 @@ import {
   applyNetherscrollsCharacterPreparedSpellsToItems,
   applyNetherscrollsSpellContextClasses,
   buildNetherscrollsAdditionalResourceItems,
-  buildNetherscrollsRationsItems,
   collectNetherscrollsCharacterItemSources,
   getNetherscrollsCharacterSpellcasting,
 } from "../data/character-items.js";
@@ -266,7 +268,11 @@ async function applyNetherscrollsCampaignCharacter(
     characterId,
     name: importedCharacter.name,
   });
-  normalizeNetherscrollsCharacterActorCreationData(actorPayload, importedCharacter.character);
+  normalizeNetherscrollsCharacterActorCreationData(
+    actorPayload,
+    importedCharacter.character,
+    importedCharacter.actorFlags ?? importedCharacter.raw?.actorFlags
+  );
   const spellcasting = getNetherscrollsCharacterSpellcasting(importedCharacter);
   actorPayload.flags[MODULE_ID].spellcasting = spellcasting
     ? duplicateNetherscrollsData(spellcasting)
@@ -284,6 +290,14 @@ async function applyNetherscrollsCampaignCharacter(
   // The guild the character was read from. The Actor keeps it so later exports go
   // back to this guild, and linked material is resolved in this guild too.
   const guildId = getNetherscrollsRequestGuildId(importedCharacter?.guildId || undefined);
+  const campaignId = actorPayload.flags.netherscrolls.campaignId;
+  const encumbrance = await fetchNetherscrollsEncumbranceRule(campaignId, guildId);
+  if (encumbrance !== undefined) {
+    // Replace the entire table on reimport so removed Strength keys cannot survive a flag merge.
+    actorPayload.flags[MODULE_ID].encumbranceRules = encumbrance
+      ? [{ campaignId, configuration: encumbrance }]
+      : [];
+  }
   actorPayload.type = "character";
   // Without a folder ("Create NS folder" off), a new Actor goes to the root and an
   // existing one stays where it is.
@@ -326,10 +340,7 @@ async function applyNetherscrollsCampaignCharacter(
   });
   await sanitizeNetherscrollsImportResponseImages(content.items);
   await yieldNetherscrollsMainThread();
-  content.items.push(
-    ...buildNetherscrollsAdditionalResourceItems(importedCharacter.character, characterId),
-    ...buildNetherscrollsRationsItems(importedCharacter.character, characterId)
-  );
+  content.items.push(...buildNetherscrollsAdditionalResourceItems(importedCharacter.character, characterId));
   applyNetherscrollsCharacterClassSelectionsToItems(content.items, importedCharacter.character);
   applyNetherscrollsCharacterHitDiceToClassItems(content.items, importedCharacter.character);
   applyNetherscrollsCharacterSpellcastingAbilityToClassItems(content.items, importedCharacter.character);

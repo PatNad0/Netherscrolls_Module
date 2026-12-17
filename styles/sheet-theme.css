@@ -1,0 +1,389 @@
+.window-header:has(> .ns-sheet-toggle) {
+  anchor-scope: --ns-edit;
+}
+
+.window-header:has(> .ns-sheet-toggle) .mode-slider {
+  anchor-name: --ns-edit;
+}
+
+/* Same size and shape as the edit slider above it. Switched on, it is a small window onto the theme. */
+.sheet .window-header > button.ns-sheet-toggle {
+  position: absolute;
+  position-anchor: --ns-edit;
+  top: 100%;
+  left: 26px;
+  top: calc(anchor(bottom, 100%) + 5px);
+  left: anchor(center, 26px);
+  translate: -50% 0;
+  scale: 0.9;
+  transform-origin: top center;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  box-sizing: border-box;
+  width: 36px;
+  height: 20px;
+  min-height: 0;
+  padding: 3px;
+  margin: 0;
+  border: 0;
+  border-radius: 13px;
+  background: #0d0b0b;
+  box-shadow: 0 0 8px #00000073;
+  cursor: var(--cursor-pointer, pointer);
+
+  span {
+    display: grid;
+    place-content: center;
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    border-radius: 50%;
+    background: #fff;
+    color: #3d3d3d;
+    font-size: 9px;
+    line-height: 1;
+    box-shadow: 0 0 6px #00000073;
+    transition: margin-left 250ms ease;
+  }
+
+  &[aria-checked="true"] {
+    background:
+      radial-gradient(circle at 24% 34%, #fff 0 0.6px, transparent 1.1px),
+      radial-gradient(circle at 42% 70%, #ffffffd9 0 0.5px, transparent 1px),
+      radial-gradient(circle at 12% 72%, #ffffffb3 0 0.4px, transparent 0.9px),
+      linear-gradient(100deg, #1b1446, #4a2c8f 55%, #2f6fb5);
+    box-shadow: 0 0 0 1px #ffffff59, 0 0 9px #6c5ce799;
+
+    span {
+      margin-left: 16px;
+      background: #fbf1d6;
+      color: #4a2c8f;
+    }
+  }
+
+  &:is(:hover, :focus-visible) {
+    outline: none;
+    box-shadow: 0 0 0 1px #ffffffa6, 0 0 11px #8f7ff0;
+  }
+}
+
+@media (prefers-reduced-motion) {
+  .ns-sheet-toggle span {
+    transition: none !important;
+  }
+}
+
+.sheet.minimized .window-header > .ns-sheet-toggle {
+  display: none;
+}
+
+/*
+ * Same layering as the Netherscrolls page: the image fills the window, each section is one
+ * translucent wash of paper over it, and the cards inside a section add a second wash.
+ * Solid paper is only used where something opaque has to hide what is behind it.
+ */
+.dnd5e2.sheet.actor.character.ns-sheet-theme {
+  --ns-shade: color-mix(in srgb, var(--ns-paper) 88%, var(--ns-ink));
+  --ns-muted: color-mix(in srgb, var(--ns-ink) 85%, var(--ns-paper));
+  --ns-line: 1px solid var(--ns-edge);
+  --dnd5e-character-header-image: none;
+  --dnd5e-character-body-image: none;
+  --dnd5e-character-background-content: "";
+  --dnd5e-font-roboto: var(--ns-face);
+  --dnd5e-font-roboto-slab: var(--ns-face);
+  --dnd5e-font-roboto-condensed: var(--ns-face);
+  --dnd5e-font-modesto: var(--ns-face);
+  /* dnd5e writes most of its labels in gold, so this has to be readable as text. */
+  --dnd5e-color-gold: var(--ns-muted);
+  --dnd5e-color-card: var(--ns-wash);
+  --dnd5e-color-scrollbar: var(--ns-edge);
+  --dnd5e-ability-color: var(--ns-muted);
+  --dnd5e-heading-3-color: var(--ns-ink);
+  --dnd5e-background-card: var(--ns-wash);
+  --dnd5e-background-alt-1: var(--ns-shade);
+  --dnd5e-background-alt-2: var(--ns-wash);
+  --dnd5e-background-parchment: var(--ns-paper);
+  --dnd5e-gold-icon-background: var(--ns-shade);
+  --dnd5e-card-header-1: var(--ns-shade);
+  --dnd5e-card-header-2: var(--ns-shade);
+  --dnd5e-border-gold: var(--ns-line);
+  --dnd5e-border-dark: var(--ns-line);
+  --dnd5e-border-dotted: 1px dotted var(--ns-edge);
+  --dnd5e-border-heading-3: var(--ns-line);
+  --dnd5e-border-separator-faint: var(--ns-line);
+  --dnd5e-border-separator-heavy: var(--ns-line);
+  --dnd5e-inventory-border: var(--ns-line);
+  --dnd5e-slot-border: var(--ns-line);
+  --filigree-background-color: var(--ns-wash);
+  --filigree-border-color: var(--ns-edge);
+  --pill-border: var(--ns-line);
+  --pill-border-dotted: 1px dotted var(--ns-edge);
+  --pill-transparent-color: var(--ns-ink);
+  --pill-empty-border: 2px dashed var(--ns-edge);
+  --pill-empty-text-color: var(--ns-ink);
+  --drop-region-border-color: var(--ns-ink);
+  --drop-region-text-color: var(--ns-ink);
+  --item-control-color: var(--ns-muted);
+  --item-control-interactive-color: var(--ns-muted);
+  --item-control-active-color: var(--ns-ink);
+  --item-control-header-color: var(--ns-ink);
+  --filter-control-color: var(--ns-muted);
+  --filter-control-active-color: var(--ns-ink);
+  --color-text-primary: var(--ns-ink);
+  --color-text-secondary: var(--ns-muted);
+  --color-text-tertiary: var(--ns-muted);
+  --color-text-emphatic: var(--ns-ink);
+  --color-text-title: var(--ns-ink);
+  --color-text-subtle: var(--ns-muted);
+  --color-text-selection-bg: var(--ns-edge);
+  --input-text-color: var(--ns-ink);
+  --input-background-color: var(--ns-wash);
+  --button-text-color: var(--ns-ink);
+  --button-background-color: var(--ns-shade);
+  --button-border-color: var(--ns-edge);
+  --button-hover-background-color: var(--ns-edge);
+  --button-hover-text-color: var(--ns-ink);
+  font-family: var(--ns-face);
+  color: var(--ns-ink);
+
+  /* Window: solid paper, then the image. */
+  &:not(.minimized) .window-content {
+    background: color-mix(in srgb, var(--ns-paper) 80%, var(--ns-ink));
+    border-radius: 5px;
+    box-shadow: inset 0 0 0 1px var(--ns-edge), 0 6px 22px #0006;
+  }
+
+  &:not(.minimized) .window-content::before {
+    inset: 0;
+    height: auto;
+    border-radius: 5px;
+    background: var(--ns-sheet-image, none) center / cover no-repeat;
+    mask-image: none;
+    opacity: var(--ns-image-opacity);
+    pointer-events: none;
+  }
+
+  &:not(.minimized) .window-header {
+    color: var(--ns-ink);
+    background: none;
+
+    button.header-control:not(.unbutton) {
+      --button-text-color: var(--ns-ink);
+      --color-light-text-heading: var(--ns-ink);
+    }
+  }
+
+  .mode-slider .slide-toggle-thumb {
+    --dnd5e-background-alt-1: #3d3d3d;
+    --dnd5e-color-gold: #4a2c8f;
+  }
+
+  /* Buttons: the soft, borderless tiles of the Netherscrolls page. */
+  &:not(.minimized) .window-header button.header-control:not(.unbutton),
+  button.gold-button {
+    border: 0;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--ns-paper) 82%, transparent);
+    color: var(--ns-ink);
+    box-shadow: 0 1px 4px #00000040;
+    text-shadow: none;
+    transition: background 150ms ease, box-shadow 150ms ease;
+
+    &:is(:hover, :focus-visible) {
+      background: var(--ns-paper);
+      color: var(--ns-ink);
+      box-shadow: 0 2px 8px #00000066;
+    }
+  }
+
+  button.gold-button::after {
+    content: none;
+  }
+
+  nav.tabs {
+    --dnd5e-color-black: var(--ns-paper);
+    border-color: var(--ns-edge);
+  }
+
+  /* Sections */
+  .sheet-header,
+  .sheet-body .sidebar,
+  .sheet-body .tab-body {
+    background: var(--ns-wash);
+    box-shadow: inset 0 0 0 1px var(--ns-edge);
+  }
+
+  .sheet-body {
+    color: var(--ns-ink);
+    background: none;
+    font-family: var(--ns-face);
+  }
+
+  .sheet-body .sidebar,
+  .sheet-body .tab-body {
+    border-radius: 8px;
+  }
+
+  .sheet-body .sidebar .favorites {
+    padding: 0 8px 8px;
+  }
+
+  .sheet-body .tab-body {
+    padding-inline: 8px;
+    padding-bottom: 8px;
+  }
+
+  &:not(.tab-details) .sheet-body .tab-body {
+    padding-top: 8px;
+  }
+
+  /* Header */
+  .sheet-header > .left {
+    min-width: 0;
+
+    .class {
+      color: var(--ns-muted);
+    }
+  }
+
+  .sheet-header .document-name {
+    color: var(--ns-ink);
+    font-family: var(--ns-face);
+    font-size: var(--font-size-36);
+    font-variant-caps: var(--ns-caps);
+    text-shadow: none;
+    letter-spacing: 0.01em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .sheet-header :is(input, select) {
+    --input-background-color: var(--ns-wash);
+    color: var(--ns-ink);
+  }
+
+  .sheet-header > .right > div:last-child .xp-bar {
+    border-color: var(--ns-edge);
+    background: var(--ns-shade);
+  }
+
+  /* Ability scores keep the brown and gold cards of the Netherscrolls sheet on every theme. */
+  .ability-scores .ability-score {
+    --dnd5e-color-gold: #e5d3a8;
+    --dnd5e-ability-mod-color: #f3e6c8;
+    --color-text-primary: #f3e6c8;
+    --color-text-tertiary: #e5d3a8;
+    color: #f3e6c8;
+
+    &::before {
+      background: #3b302a;
+      border: 1px solid #8f7240;
+      border-radius: 8px;
+    }
+
+    .label {
+      color: #e5d3a8;
+    }
+
+    .score {
+      background: #28201c;
+      border: 1px solid #8f7240;
+    }
+  }
+
+  /* Sidebar */
+  .sheet-body .sidebar .card {
+    box-shadow: none;
+
+    .card-tab {
+      background: var(--ns-paper);
+    }
+
+    .meter-group > .label {
+      text-shadow: none;
+    }
+
+    /* The closed tray sits right behind the card and would show through it. */
+    .death-tray .death-saves {
+      background: var(--ns-paper);
+      transition: visibility 0s;
+    }
+
+    .death-tray:not(.open) .death-saves {
+      visibility: hidden;
+      transition-delay: 450ms;
+    }
+
+    .death-tray .death-saves .pip {
+      background: var(--ns-shade);
+
+      &.filled {
+        background: var(--ns-ink);
+        color: var(--ns-paper);
+      }
+    }
+  }
+
+  .pips .pip {
+    border-color: var(--ns-edge);
+  }
+
+  /* Bars stay dark under their white numbers, whatever the paper colour is. */
+  .meter {
+    --meter-background: #262223;
+    --color-text-primary: #fff;
+    --color-text-tertiary: #ffffffb3;
+    --input-placeholder-color: #ffffffb3;
+    color: #fff;
+
+    .separator {
+      color: #ffffffb3;
+    }
+  }
+
+  /* Cards */
+  .sheet-body :is(.card, .items-section, .pill-lg) {
+    border-color: var(--ns-edge);
+    color: var(--ns-ink);
+  }
+
+  .sheet-body :is(.card .header, .items-header, .gold-header) {
+    background: var(--ns-shade);
+    border-color: var(--ns-edge);
+    color: var(--ns-ink);
+    text-shadow: none;
+  }
+
+  .sheet-body .pill-lg.texture {
+    background: var(--ns-wash);
+
+    &::before {
+      content: none;
+    }
+  }
+
+  .sheet-body :is(h2, h3, h4, .items-header) {
+    font-family: var(--ns-face);
+    font-variant-caps: var(--ns-caps);
+    color: var(--ns-ink);
+    border-color: var(--ns-edge);
+  }
+
+  .sheet-body :is(.item-name, .item-detail, .pill) {
+    font-family: var(--ns-face);
+    border-color: var(--ns-edge);
+  }
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  .sheet .window-header > button.ns-sheet-toggle {
+    scale: 1.1;
+  }
+
+  .dnd5e2.sheet.actor.character.ns-sheet-theme .sheet-header .document-name {
+    font-size: var(--font-size-28);
+  }
+}

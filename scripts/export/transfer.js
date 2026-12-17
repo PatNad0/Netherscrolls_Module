@@ -286,7 +286,7 @@ async function sendFoundryActorExport(actor, payload = null, { guildId = undefin
         `${actor?.name ?? "Character"} matched by ${data.data.matchedBy}, not by id. Check that it went to the right guild.`
       );
     }
-    await applyFoundryExportCanonicalIds(actor, data, { guildId });
+    await applyFoundryExportCanonicalIds(actor, data, { guildId, sentActor: payload.actor });
     await applyNetherscrollsCompanionVersionsSafely(actor, data, guildId);
     scheduleNetherscrollsActorSheetRender(actor);
     const name = data?.data?.name ?? actor?.name ?? "actor";
@@ -443,7 +443,10 @@ async function exportNetherscrollsCampaignActors(
         continue;
       }
       reportNetherscrollsExportWarnings(pendingEntry.actor, result);
-      await applyFoundryExportCanonicalIds(pendingEntry.actor, result, { guildId: requestGuildId });
+      await applyFoundryExportCanonicalIds(pendingEntry.actor, result, {
+        guildId: requestGuildId,
+        sentActor: pendingEntry.payload.actor,
+      });
       await applyNetherscrollsCompanionVersionsSafely(pendingEntry.actor, result, requestGuildId);
       scheduleNetherscrollsActorSheetRender(pendingEntry.actor);
       succeeded.push({

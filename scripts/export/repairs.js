@@ -9,16 +9,28 @@ import {
   toTrimmedStringOrNull,
   yieldNetherscrollsMainThread,
 } from "../core/utils.js";
+import { getNetherscrollsCounterFlags } from "../data/counters.js";
 import { isNetherscrollsPlaceholderImage } from "../data/images.js";
 import { getItemNetherId, normalizeNetherscrollsReferenceValue } from "../data/references.js";
 import { getNetherscrollsActorItems } from "../foundry/collections.js";
 import { setActorCharacterId, setNetherscrollsItemIdentifiers } from "../foundry/identifiers.js";
 
 /** Match returned canonical records to local items before persisting their new IDs and artwork. */
-async function applyFoundryExportCanonicalIds(actor, response, { guildId = undefined } = {}) {
+async function applyFoundryExportCanonicalIds(actor, response, { guildId, sentActor } = {}) {
   if (!actor || !response) return;
-  const characterId = normalizeNetherscrollsReferenceValue(response?.data?.characterId);
-  if (characterId) await setActorCharacterId(actor, characterId, { guildId });
+  const saved = response.data?.actorFlags ?? response.actorFlags;
+  const characterId = normalizeNetherscrollsReferenceValue(
+    response.data?.characterId ?? saved?.characterId ?? actor.flags?.netherscrolls?.characterId
+  );
+  const counters = getNetherscrollsCounterFlags(saved);
+  const disabled = response.warnings?.some?.((warning) => warning.code === "CHARACTER_MEANING_DISABLED");
+  // An edit made while the request was in flight belongs to the next export.
+  for (const key of Object.keys(counters)) {
+    const current = actor.flags?.netherscrolls?.[key];
+    if (sentActor && current != null && current !== sentActor.flags?.netherscrolls?.[key] &&
+        !(disabled && key === "meaning")) delete counters[key];
+  }
+  if (characterId) await setActorCharacterId(actor, characterId, { guildId, counters, disabled });
 
   const repairs = [
     ...collectFoundryExportItemRepairs(response?.linked),

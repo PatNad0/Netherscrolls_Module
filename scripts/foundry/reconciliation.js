@@ -10,6 +10,7 @@ import {
   toTrimmedStringOrNull,
 } from "../core/utils.js";
 import { getNetherscrollsCharacterBackgroundId } from "../data/character-items.js";
+import { isNetherscrollsRationStack } from "../data/counters.js";
 import {
   getItemNetherId,
   getNetherscrollsSourceId,
@@ -86,10 +87,13 @@ async function reconcileNetherscrollsCharacterItemsSafely(
   const byKey = new Map();
   const legacyTargets = getNetherscrollsLegacySpellTargets(rows);
   const isImported = (item) =>
-    isNetherscrollsImportedCharacterDocument(item, "importedCharacterItem", characterId);
+    item.flags?.[MODULE_ID]?.nativeRations
+      ? isNetherscrollsRationStack(item, actor)
+      : isNetherscrollsImportedCharacterDocument(item, "importedCharacterItem", characterId);
   for (const item of existing) {
     const ownerId = item.flags?.[MODULE_ID]?.characterId;
     if (ownerId && ownerId !== characterId) continue;
+    if (item.flags?.[MODULE_ID]?.nativeRations && !isImported(item)) continue;
     const key = getNetherscrollsInventoryDocumentKey(item);
     if (key && (!byKey.has(key) || (!isImported(byKey.get(key)) && isImported(item))))
       byKey.set(key, item);
@@ -150,7 +154,7 @@ async function reconcileNetherscrollsCharacterItemsSafely(
     }
     if (netherscrollsId) result.embeddedIds[netherscrollsId] = saved.id;
     if (key) byKey.set(key, saved);
-    if (key && data.type === "spell") reconciledKeys.add(key);
+    if (key && (data.type === "spell" || key === "rations")) reconciledKeys.add(key);
   };
   // Write everything planned so far together, then complete each Item on its own.
   const writePlanned = async () => {
@@ -244,14 +248,14 @@ async function reconcileNetherscrollsCharacterItemsSafely(
     if (key) plannedKeys.add(key);
   }
   await writePlanned();
-  // Retire stale imported items and extra managed copies of successfully saved spells.
+  // The imported ration total replaces all managed stacks, including any split in Foundry.
   for (const item of existing) {
     const key = getNetherscrollsInventoryDocumentKey(item);
     if (
       result.failed ||
       !key ||
       protectedIds.has(item.id) ||
-      (wanted.has(key) && (item.type !== "spell" || !reconciledKeys.has(key))) ||
+      (wanted.has(key) && !reconciledKeys.has(key)) ||
       (!item.flags?.netherscrolls?.inventoryId && requestedLibraryIds.has(getItemNetherId(item))) ||
       !isImported(item)
     )
