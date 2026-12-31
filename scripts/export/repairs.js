@@ -18,6 +18,17 @@ import { setActorCharacterId, setNetherscrollsItemIdentifiers } from "../foundry
 /** Match returned canonical records to local items before persisting their new IDs and artwork. */
 async function applyFoundryExportCanonicalIds(actor, response, { guildId, sentActor } = {}) {
   if (!actor || !response) return;
+  const version = response.data?.characterVersion;
+  if (Number.isSafeInteger(version) && version >= 0) {
+    try {
+      await actor.setFlag(MODULE_ID, "spellcasting.characterVersion", version);
+    } catch (error) {
+      reportNetherscrollsTransferItemError(
+        `${actor.name} was saved but its version could not be stored. Reimport before exporting again`,
+        error
+      );
+    }
+  }
   const saved = response.data?.actorFlags ?? response.actorFlags;
   const characterId = normalizeNetherscrollsReferenceValue(
     response.data?.characterId ?? saved?.characterId ?? actor.flags?.netherscrolls?.characterId
